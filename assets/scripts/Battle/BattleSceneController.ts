@@ -1,0 +1,476 @@
+import { _decorator, Button, Component, director, Enum, instantiate, Label, Node, Prefab, randomRange, Vec3 } from 'cc';
+import { BattleDifficulty, BuildingType, OwnerType, PLAYER_OWNER, UnitType } from '../Core/GameTypes';
+import { DIFFICULTY_AI_BONUS, DIFFICULTY_REWARD, DIFFICULTY_TIME_LIMIT, formatTime, getHeadquartersStats, getUnitProductionStats, UNIT_CONFIG } from '../Core/GameConfig';
+import { GameSaveStore } from '../Core/GameSaveStore';
+import { BattleRuntimeData } from '../Core/BattleRuntimeData';
+import { SettingsPanelController } from '../UI/SettingsPanelController';
+import { BaseActor } from './BaseActor';
+import { BattleEvents } from './BattleEvents';
+import { BattleTargetActor } from './BattleTargetActor';
+import { ResourcePointActor } from './ResourcePointActor';
+import { UnitActor } from './UnitActor';
+import { UnitPrefabBinding } from './PrefabBindings';
+import { UnitSelectionSlotView } from './UnitSelectionSlotView';
+import { BattleResultPanelController } from './BattleResultPanelController';
+
+const { ccclass, property } = _decorator;
+
+interface ProducerRuntime {
+    owner: OwnerType;
+    base: BaseActor;
+    timers: Record<number, number>;
+}
+
+@ccclass('BattleSceneController')
+export class BattleSceneController extends Component {
+    @property({ type: Enum(BattleDifficulty) })
+    debugDifficulty: BattleDifficulty = BattleDifficulty.Easy;
+
+    @property(Label)
+    battleTitleLabel: Label | null = null;
+
+    @property(Label)
+    statusLineLabel: Label | null = null;
+
+    @property(Label)
+    targetHintLabel: Label | null = null;
+
+    @property(Button)
+    settingsButton: Button | null = null;
+
+    @property(SettingsPanelController)
+    settingsPanel: SettingsPanelController | null = null;
+
+    @property(BattleResultPanelController)
+    resultPanel: BattleResultPanelController | null = null;
+
+    @property(Node)
+    attackPanelRoot: Node | null = null;
+
+    @property(Button)
+    confirmAttackButton: Button | null = null;
+
+    @property(Button)
+    cancelAttackButton: Button | null = null;
+
+    @property([UnitSelectionSlotView])
+    selectionSlots: UnitSelectionSlotView[] = [];
+
+    @property(Node)
+    unitsRoot: Node | null = null;
+
+    @property([BaseActor])
+    bases: BaseActor[] = [];
+
+    @property([ResourcePointActor])
+    resourcePoints: ResourcePointActor[] = [];
+
+    @property([UnitPrefabBinding])
+    unitPrefabs: UnitPrefabBinding[] = [];
+
+    @property
+    initialPlayerSpawnEachType = 8;
+
+    @property
+    initialAiSpawnEachType = 5;
+
+    @property
+    aiThinkInterval = 8;
+
+    @property
+    maxUnitsSafetyLimit = 500;
+
+    private difficulty: BattleDifficulty = BattleDifficulty.Easy;
+    private elapsed = 0;
+    private finished = false;
+    private producers: ProducerRuntime[] = [];
+    private allUnits: UnitActor[] = [];
+    private selectedBase: BaseActor | null = null;
+    private pendingSquad: UnitActor[] = [];
+    private awaitingTarget = false;
+    private aiThinkTimer = 0;
+
+    protected onLoad(): void {
+        this.difficulty = BattleRuntimeData.consumeDifficulty(this.debugDifficulty);
+
+        this.safeOn(this.settingsButton, this.openSettings);
+        this.safeOn(this.confirmAttackButton, this.confirmAttackSelection);
+        this.safeOn(this.cancelAttackButton, this.closeAttackPanel);
+
+        director.on(BattleEvents.TargetTapped, this.onTargetTapped, this);
+        director.on(BattleEvents.TargetOwnerChanged, this.onTargetOwnerChanged, this);
+        director.on(BattleEvents.UnitDead, this.onUnitDead, this);
+
+        // 兼容战斗设置面板：如果面板未绑定，不影响士兵生成；如果已绑定，注入“结束本局”回调。
+        this.settingsPanel?.setBattleMode(true, () => this.finishBattle(false, true));
+
+        this.setAttackPanelVisible(false);
+        this.setTargetHint(false);
+        this.resultPanel?.hide();
+
+        this.applyPlayerHeadquartersStats();
+        this.prepareProducers();
+        this.spawnInitialUnits();
+        this.refreshHud();
+    }
+
+    protected onDestroy(): void {
+        this.safeOff(this.settingsButton, this.openSettings);
+        this.safeOff(this.confirmAttackButton, this.confirmAttackSelection);
+        this.safeOff(this.cancelAttackButton, this.closeAttackPanel);
+
+        director.off(BattleEvents.TargetTapped, this.onTargetTapped, this);
+        director.off(BattleEvents.TargetOwnerChanged, this.onTargetOwnerChanged, this);
+        director.off(BattleEvents.UnitDead, this.onUnitDead, this);
+    }
+
+    protected update(deltaTime: number): void {
+        if (this.finished) return;
+        this.elapsed += deltaTime;
+
+        this.runProduction(deltaTime);
+        this.runAi(deltaTime);
+        this.refreshHud();
+        this.checkEndConditions();
+    }
+
+    private safeOn(button: Button | null, handler: () => void): void {
+        const node = button?.node;
+        if (!node || !node.isValid) return;
+        node.on(Button.EventType.CLICK, handler, this);
+    }
+
+    private safeOff(button: Button | null, handler: () => void): void {
+        const node = button?.node;
+        if (!node || !node.isValid) return;
+        node.off(Button.EventType.CLICK, handler, this);
+    }
+
+    private applyPlayerHeadquartersStats(): void {
+        const stats = getHeadquartersStats(GameSaveStore.getBuildingLevel(BuildingType.Headquarters));
+        for (const base of this.bases) {
+            if (base.owner !== PLAYER_OWNER) continue;
+            base.maxHp = stats.maxHp;
+            base.currentHp = stats.maxHp;
+            base.attack = stats.attack;
+            base.attackRange = stats.attackRange;
+        }
+    }
+
+    private prepareProducers(): void {
+        this.producers = [];
+        for (const base of this.bases) {
+            if (!base || base.owner === OwnerType.Neutral) continue;
+            this.producers.push({
+                owner: base.owner,
+                base,
+                timers: {
+                    [UnitType.Infantry]: 0,
+                    [UnitType.Archer]: 0,
+                    [UnitType.Heavy]: 0,
+                    [UnitType.Cavalry]: 0,
+                },
+            });
+        }
+    }
+
+    private spawnInitialUnits(): void {
+        for (const base of this.bases) {
+            if (!base || base.owner === OwnerType.Neutral) continue;
+            const count = base.owner === PLAYER_OWNER ? this.initialPlayerSpawnEachType : this.initialAiSpawnEachType;
+            for (const type of [UnitType.Infantry, UnitType.Archer, UnitType.Heavy, UnitType.Cavalry]) {
+                for (let i = 0; i < count; i++) {
+                    this.spawnUnit(base, base.owner, type);
+                }
+            }
+        }
+    }
+
+    private runProduction(deltaTime: number): void {
+        if (this.allUnits.length >= this.maxUnitsSafetyLimit) return;
+
+        for (const producer of this.producers) {
+            if (!producer.base || !producer.base.isAlive()) continue;
+            if (producer.base.owner !== producer.owner) {
+                producer.owner = producer.base.owner;
+            }
+            if (producer.owner === OwnerType.Neutral) continue;
+
+            for (const type of [UnitType.Infantry, UnitType.Archer, UnitType.Heavy, UnitType.Cavalry]) {
+                const level = producer.owner === PLAYER_OWNER ? this.getPlayerCampLevel(type) : 1;
+                const stats = getUnitProductionStats(type, level);
+                const aiSlow = producer.owner === PLAYER_OWNER ? 1 : this.getAiProductionSlowFactor(type);
+                const interval = stats.interval * aiSlow;
+                const ownedCount = this.countUnits(producer.owner, type);
+                if (ownedCount >= stats.cap) continue;
+
+                producer.timers[type] += deltaTime;
+                if (producer.timers[type] >= interval) {
+                    producer.timers[type] = 0;
+                    const spawnCount = Math.min(stats.batch, stats.cap - ownedCount);
+                    for (let i = 0; i < spawnCount; i++) {
+                        this.spawnUnit(producer.base, producer.owner, type);
+                    }
+                }
+            }
+        }
+    }
+
+    private runAi(deltaTime: number): void {
+        this.aiThinkTimer += deltaTime;
+        if (this.aiThinkTimer < this.aiThinkInterval) return;
+        this.aiThinkTimer = 0;
+
+        const aiOwners = this.getAliveAiOwners();
+        for (const owner of aiOwners) {
+            const target = this.chooseAiTarget(owner);
+            if (!target) continue;
+            const squad = this.allUnits.filter(unit => unit.isAlive() && unit.owner === owner).slice(0, 18);
+            for (const unit of squad) {
+                unit.setTarget(target);
+            }
+        }
+    }
+
+    private chooseAiTarget(owner: OwnerType): BattleTargetActor | null {
+        const candidates: BattleTargetActor[] = [];
+        if (this.difficulty === BattleDifficulty.Easy) {
+            candidates.push(...this.resourcePoints.filter(point => point && point.canBeTargetedBy(owner)));
+        } else if (this.difficulty === BattleDifficulty.Normal) {
+            candidates.push(...this.resourcePoints.filter(point => point && point.canBeTargetedBy(owner)));
+            candidates.push(...this.bases.filter(base => base && base.canBeTargetedBy(owner)));
+        } else {
+            candidates.push(...this.bases.filter(base => base && base.canBeTargetedBy(owner)));
+            const playerBase = this.bases.find(base => base && base.owner === PLAYER_OWNER);
+            if (playerBase) candidates.push(playerBase, playerBase);
+        }
+
+        if (candidates.length === 0) return null;
+        return candidates[Math.floor(randomRange(0, candidates.length))];
+    }
+
+    private spawnUnit(base: BaseActor, owner: OwnerType, type: UnitType): UnitActor | null {
+        const prefab = this.getUnitPrefab(type);
+        if (!prefab || !this.unitsRoot) return null;
+
+        const unitNode = instantiate(prefab);
+        this.unitsRoot.addChild(unitNode);
+
+        const spawnIndex = Math.floor(randomRange(0, Math.max(1, base.spawnPoints.length)));
+        const spawnWorld = base.getSpawnWorldPosition(spawnIndex, 16);
+        unitNode.setWorldPosition(spawnWorld);
+
+        const unit = unitNode.getComponent(UnitActor);
+        if (!unit) {
+            console.error('[BattleSceneController] Unit Prefab root must have UnitActor component.');
+            unitNode.destroy();
+            return null;
+        }
+
+        const statMultiplier = owner === PLAYER_OWNER ? 1 : DIFFICULTY_AI_BONUS[this.difficulty];
+        unit.initialize(owner, type, statMultiplier);
+        this.allUnits.push(unit);
+        return unit;
+    }
+
+    private getUnitPrefab(type: UnitType): Prefab | null {
+        const binding = this.unitPrefabs.find(item => item.unitType === type);
+        return binding?.prefab || null;
+    }
+
+    private onTargetTapped(target: BattleTargetActor): void {
+        if (this.finished) return;
+
+        if (this.awaitingTarget) {
+            this.issueAttackOrder(target);
+            return;
+        }
+
+        const base = target as BaseActor;
+        if (base && this.bases.includes(base) && base.owner === PLAYER_OWNER) {
+            this.openAttackPanel(base);
+        }
+    }
+
+    private openAttackPanel(base: BaseActor): void {
+        this.selectedBase = base;
+        for (const slot of this.selectionSlots) {
+            slot.setAliveCount(this.countUnits(PLAYER_OWNER, slot.unitType));
+        }
+        this.setAttackPanelVisible(true);
+        this.setTargetHint(false);
+    }
+
+    private confirmAttackSelection(): void {
+        if (!this.selectedBase) return;
+
+        this.pendingSquad = [];
+        const baseWorld = this.selectedBase.node.worldPosition;
+        for (const slot of this.selectionSlots) {
+            const count = slot.getSelectedCount();
+            if (count <= 0) continue;
+            const units = this.allUnits
+                .filter(unit => unit.isAlive() && unit.owner === PLAYER_OWNER && unit.unitType === slot.unitType)
+                .sort((a, b) => Vec3.distance(b.node.worldPosition, baseWorld) - Vec3.distance(a.node.worldPosition, baseWorld))
+                .slice(0, count);
+            this.pendingSquad.push(...units);
+        }
+
+        this.setAttackPanelVisible(false);
+        this.awaitingTarget = this.pendingSquad.length > 0;
+        this.setTargetHint(this.awaitingTarget);
+    }
+
+    private issueAttackOrder(target: BattleTargetActor): void {
+        if (!this.awaitingTarget) return;
+
+        const friendlyBase = target.node.getComponent(BaseActor);
+        if (friendlyBase && friendlyBase.owner === PLAYER_OWNER) {
+            const rallyWorld = friendlyBase.getRallyWorldPosition();
+            for (const unit of this.pendingSquad) {
+                if (unit.isAlive()) unit.setMoveDestination(rallyWorld);
+            }
+            this.pendingSquad = [];
+            this.awaitingTarget = false;
+            this.setTargetHint(false);
+            return;
+        }
+
+        if (!target.canBeTargetedBy(PLAYER_OWNER)) {
+            this.setTargetHint(true, '不能攻击自己的目标；可点击己方基地回防，或点击敌方/中立目标进攻');
+            return;
+        }
+
+        for (const unit of this.pendingSquad) {
+            if (unit.isAlive()) unit.setTarget(target);
+        }
+        this.pendingSquad = [];
+        this.awaitingTarget = false;
+        this.setTargetHint(false);
+    }
+
+    private closeAttackPanel(): void {
+        this.selectedBase = null;
+        this.pendingSquad = [];
+        this.awaitingTarget = false;
+        this.setAttackPanelVisible(false);
+        this.setTargetHint(false);
+    }
+
+    private onTargetOwnerChanged(target: BattleTargetActor): void {
+        if (this.bases.includes(target as BaseActor)) {
+            this.prepareProducers();
+        }
+        this.refreshHud();
+    }
+
+    private onUnitDead(unit: UnitActor): void {
+        this.allUnits = this.allUnits.filter(item => item !== unit && item.isAlive());
+        this.refreshHud();
+    }
+
+    private refreshHud(): void {
+        if (this.finished) return;
+
+        const timeLimit = DIFFICULTY_TIME_LIMIT[this.difficulty];
+        if (this.battleTitleLabel) this.battleTitleLabel.string = '战斗中';
+        if (this.statusLineLabel) {
+            const playerAlive = this.allUnits.filter(unit => unit.isAlive() && unit.owner === PLAYER_OWNER).length;
+            const multiplier = this.getPlayerResourceMultiplier();
+            this.statusLineLabel.string = `时间 ${formatTime(timeLimit - this.elapsed)}  存活士兵 ${playerAlive}  资源倍率 +${multiplier.toFixed(2)}`;
+        }
+    }
+
+    private checkEndConditions(): void {
+        const timeLimit = DIFFICULTY_TIME_LIMIT[this.difficulty];
+        const playerHasBase = this.bases.some(base => base && base.owner === PLAYER_OWNER && base.isAlive());
+        const enemyHasBase = this.bases.some(base => base && base.owner !== OwnerType.Neutral && base.owner !== PLAYER_OWNER && base.isAlive());
+
+        if (!playerHasBase) {
+            this.finishBattle(false, false);
+            return;
+        }
+
+        if (!enemyHasBase) {
+            this.finishBattle(true, false);
+            return;
+        }
+
+        if (this.elapsed >= timeLimit) {
+            this.finishBattle(false, true);
+        }
+    }
+
+    private finishBattle(win: boolean, timeout: boolean): void {
+        if (this.finished) return;
+        this.finished = true;
+
+        const rewardConfig = DIFFICULTY_REWARD[this.difficulty];
+        const baseReward = timeout ? (rewardConfig.win + rewardConfig.lose) / 2 : (win ? rewardConfig.win : rewardConfig.lose);
+        const finalReward = Math.floor(baseReward * (1 + this.getPlayerResourceMultiplier()));
+        GameSaveStore.addGold(finalReward);
+
+        if (this.battleTitleLabel) {
+            this.battleTitleLabel.string = timeout ? `超时结算 +${finalReward}金币` : (win ? `胜利 +${finalReward}金币` : `失败 +${finalReward}金币`);
+        }
+
+        this.setAttackPanelVisible(false);
+        this.setTargetHint(false);
+
+        if (this.resultPanel) {
+            this.resultPanel.show(win, finalReward, timeout);
+        } else {
+            console.warn('[BattleSceneController] 没有绑定 Result Panel，无法显示结算面板。');
+        }
+    }
+
+    private getPlayerResourceMultiplier(): number {
+        return this.resourcePoints
+            .filter(point => point && point.owner === PLAYER_OWNER)
+            .reduce((sum, point) => sum + point.getMultiplier(), 0);
+    }
+
+    private countUnits(owner: OwnerType, type?: UnitType): number {
+        return this.allUnits.filter(unit => unit.isAlive() && unit.owner === owner && (type === undefined || unit.unitType === type)).length;
+    }
+
+    private getAliveAiOwners(): OwnerType[] {
+        const set: OwnerType[] = [];
+        for (const base of this.bases) {
+            if (!base || base.owner === OwnerType.Neutral || base.owner === PLAYER_OWNER) continue;
+            if (!set.includes(base.owner)) set.push(base.owner);
+        }
+        return set;
+    }
+
+    private getPlayerCampLevel(type: UnitType): number {
+        switch (type) {
+            case UnitType.Infantry: return GameSaveStore.getBuildingLevel(BuildingType.InfantryCamp);
+            case UnitType.Archer: return GameSaveStore.getBuildingLevel(BuildingType.ArcherCamp);
+            case UnitType.Heavy: return GameSaveStore.getBuildingLevel(BuildingType.HeavyCamp);
+            case UnitType.Cavalry: return GameSaveStore.getBuildingLevel(BuildingType.CavalryCamp);
+            default: return 1;
+        }
+    }
+
+    private getAiProductionSlowFactor(type: UnitType): number {
+        const playerBaseInterval = UNIT_CONFIG[type].baseProductionInterval;
+        const aiBaseInterval = type === UnitType.Infantry ? 1.2 : type === UnitType.Archer ? 1.4 : type === UnitType.Heavy ? 1.8 : 2.0;
+        const difficultyBoost = this.difficulty === BattleDifficulty.Hard ? 0.85 : this.difficulty === BattleDifficulty.Normal ? 0.95 : 1;
+        return (aiBaseInterval / playerBaseInterval) * difficultyBoost;
+    }
+
+    private setAttackPanelVisible(visible: boolean): void {
+        if (this.attackPanelRoot) this.attackPanelRoot.active = visible;
+    }
+
+    private setTargetHint(visible: boolean, text = '请选择目标：AI 基地、资源点，或己方基地回防'): void {
+        if (!this.targetHintLabel) return;
+        this.targetHintLabel.node.active = visible;
+        this.targetHintLabel.string = text;
+    }
+
+    private openSettings(): void {
+        this.settingsPanel?.show();
+    }
+}
