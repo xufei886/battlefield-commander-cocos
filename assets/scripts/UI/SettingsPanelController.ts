@@ -1,3 +1,4 @@
+import { openPanel, closePanel } from './PanelMotion';
 import { SceneLoader } from '../Core/SceneLoader';
 import { _decorator, Button, Component, game, Node, sys } from 'cc';
 
@@ -38,7 +39,7 @@ export class SettingsPanelController extends Component {
     }
 
     protected onDestroy(): void {
-        this.safeOff(this.closeButton, this.hide);
+        this.safeOff(this.closeButton, this.closeAnimated);
         this.safeOff(this.backMenuButton, this.backToMainMenu);
         this.safeOff(this.exitGameButton, this.exitGameSafely);
         this.safeOff(this.endBattleButton, this.endBattle);
@@ -48,8 +49,13 @@ export class SettingsPanelController extends Component {
     show(): void {
         if (this.node && this.node.isValid) {
             this.node.active = true;
+            openPanel(this.node);
         }
     }
+
+    private closeAnimated(): void { closePanel(this.node, () => this.hide()); }
+
+    forfeitCurrentBattle(): void { this.endBattleCallback?.(); }
 
     hide(): void {
         if (this.node && this.node.isValid) {
@@ -74,7 +80,7 @@ export class SettingsPanelController extends Component {
 
     private bindEventsOnce(): void {
         if (this.eventsBound) return;
-        this.safeOn(this.closeButton, this.hide);
+        this.safeOn(this.closeButton, this.closeAnimated);
         this.safeOn(this.backMenuButton, this.backToMainMenu);
         this.safeOn(this.exitGameButton, this.exitGameSafely);
         this.safeOn(this.endBattleButton, this.endBattle);

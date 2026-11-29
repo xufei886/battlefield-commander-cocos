@@ -1,18 +1,33 @@
-// Only facts observed by the game are persisted. A fresh battle always starts
-// with its own selection context, even when an earlier visit was interrupted.
-export type TutorialEvent = 'shop' | 'panel' | 'dispatch' | 'order' | 'capture' | 'rally' | 'result';
+export const TUTORIAL_EVENT = 'battle-commander/tutorial-action';
 export interface TutorialProgress {
     status: 'active' | 'skipped' | 'complete';
-    seen: Partial<Record<TutorialEvent, boolean>>;
+    collected: boolean;
+    upgraded: boolean;
+}
+export function newTutorial(): TutorialProgress {
+    return { status: 'active', collected: false, upgraded: false };
 }
 
-export function newTutorial(): TutorialProgress { return { status: 'active', seen: {} }; }
-
-export function recordTutorial(state: TutorialProgress, event: TutorialEvent): void {
-    if (state.status !== 'active') return;
-    state.seen[event] = true;
-    if (event === 'result' && state.seen.shop && state.seen.panel && state.seen.dispatch &&
-        state.seen.order && state.seen.capture && state.seen.rally) state.status = 'complete';
+export function migrateTutorial(old?: Partial<TutorialProgress>): TutorialProgress {
+    // V0.6 completion did not prove a victory or a purchase. Respect the
+    // player's opt-out while making the new lesson available from the menu.
+    return {
+        status: old?.status === 'complete' && !old.upgraded ? 'skipped' :
+            old?.status === 'complete' || old?.status === 'skipped' ? old.status : 'active',
+        collected: old?.collected === true, upgraded: old?.upgraded === true,
+    };
 }
 
-export const TUTORIAL_EVENT = 'battle-commander/tutorial-action';
+export const LESSON = ['pan','zoom','panel','slide','dispatch','resourceOrder','capture','rally','enemyOrder','victory'] as const;
+export type LessonAction = typeof LESSON[number];
+
+export class LessonRun {
+    private index = 0;
+    get next(): LessonAction | undefined { return LESSON[this.index]; }
+    get number(): number { return this.index + 1; }
+    accept(action: string): boolean {
+        if (action !== this.next) return false;
+        this.index++;
+        return true;
+    }
+}

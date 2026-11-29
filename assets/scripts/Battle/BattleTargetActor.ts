@@ -1,3 +1,4 @@
+import { mapGesture } from './BattleWorldCameraController';
 import { _decorator, Component, director, Enum, EventTouch, Label, Node, Vec2, Vec3 } from 'cc';
 import { OwnerType } from '../Core/GameTypes';
 import { BattleEvents } from './BattleEvents';
@@ -82,6 +83,7 @@ export class BattleTargetActor extends Component {
         if (!this.round?.running || amount <= 0) return;
         if (!this.canBeTargetedBy(attackerOwner)) return;
 
+        if (attackerOwner === OwnerType.Player) this.round.stats.hit(amount, this.currentHp);
         this.currentHp = Math.max(0, this.currentHp - amount);
         this.refreshView();
 
@@ -126,8 +128,8 @@ export class BattleTargetActor extends Component {
             Vec2.distance(event.getUILocation(), event.getUIStartLocation()) > 12;
     }
 
-    private onTapped(): void {
-        if (this.dragged || !this.round?.running) return;
+    private onTapped(event: EventTouch): void {
+        if ((event.touch && mapGesture.has(event.touch)) || this.dragged || !this.round?.running) return;
         director.emit(BattleEvents.TargetTapped, this);
     }
 }

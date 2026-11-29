@@ -3,6 +3,7 @@ import { ccenum } from 'cc';
 export enum SceneName {
     MainMenu = 'MainMenuScene',
     Upgrade = 'UpgradeScene',
+    Tutorial = 'TutorialScene',
 
     // Legacy single battle scene name. Keep this so old references do not break.
     Battle = 'BattleScene',

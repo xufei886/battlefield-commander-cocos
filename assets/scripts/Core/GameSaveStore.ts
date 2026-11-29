@@ -2,10 +2,11 @@ import { sys } from 'cc';
 import { BuildingType } from './GameTypes';
 import { accrueProduction, getGoldWorkshopStats } from './GameConfig';
 
-import { newTutorial, TutorialProgress } from './TutorialProgress';
+import { migrateTutorial, newTutorial, TutorialProgress } from './TutorialProgress';
 
 interface SaveData {
     tutorial: TutorialProgress;
+    trainingPaid: boolean;
     gold: number;
     buildingLevels: Record<string, number>;
     productionStorage: number;
@@ -17,6 +18,7 @@ const SAVE_KEY = 'battle_commander_editor_first_save_v1';
 function defaultSave(): SaveData {
     return {
         tutorial: newTutorial(),
+        trainingPaid: false,
         gold: 1200,
         buildingLevels: {
             [BuildingType.InfantryCamp]: 1,
@@ -52,6 +54,7 @@ export class GameSaveStore {
             this.data = {
                 ...defaultSave(),
                 ...parsed,
+                tutorial: migrateTutorial(parsed.tutorial),
                 buildingLevels: {
                     ...defaultSave().buildingLevels,
                     ...(parsed.buildingLevels || {}),
@@ -75,6 +78,17 @@ export class GameSaveStore {
     static reset(): void {
         this.data = defaultSave();
         this.save();
+    }
+
+    static finishTraining(gold: number): boolean {
+        const save = this.load();
+        if (save.tutorial.status !== 'active' || !save.tutorial.collected || !save.tutorial.upgraded) return false;
+        const pay = !save.trainingPaid;
+        save.tutorial.status = 'complete';
+        if (pay) save.gold += gold;
+        save.trainingPaid = true;
+        this.save();
+        return pay;
     }
 
     static getGold(): number {
@@ -104,6 +118,7 @@ export class GameSaveStore {
         const save = this.load();
         const key = String(type);
         save.buildingLevels[key] = Math.max(1, (save.buildingLevels[key] || 1) + amount);
+        if (amount > 0 && save.tutorial.status === 'active') save.tutorial.upgraded = true;
         this.save();
     }
 
@@ -131,6 +146,7 @@ export class GameSaveStore {
         }
         save.productionStorage -= collected;
         save.gold += collected;
+        if (save.tutorial.status === 'active') save.tutorial.collected = true;
         this.save();
         return collected;
     }

@@ -8,8 +8,19 @@ const REWARDS: Record<BattleResult, readonly number[]> = {
 };
 const RESULT_FACTOR = { Victory: 1, Defeat: 0.35, Timeout: 0.6, Forfeit: 0 };
 
-export function battleReward(difficulty: BattleDifficulty, result: BattleResult, resources: number): number {
-    if (result === BattleResult.Forfeit) return 0;
-    const bonus = Math.min(RESOURCE_CAP[difficulty], Math.max(0, resources));
-    return Math.floor(REWARDS[result][difficulty] * (1 + bonus * RESULT_FACTOR[result]));
+export interface RewardBreakdown { base: number; bonus: number; total: number; multiplier: number; }
+export const TRAINING_GOLD = 200;
+const DEFEAT = { fullSeconds: 300, fullDamage: 2000, fullCaptures: 2, waiting: 0.10, damage: 0.65, captures: 0.25 };
+
+export function settlement(difficulty: BattleDifficulty, result: BattleResult, resources: number,
+    seconds: number, damage: number, captures: number): RewardBreakdown {
+    const multiplier = Math.max(0, Math.min(resources, RESOURCE_CAP[difficulty])) * RESULT_FACTOR[result];
+    let base = REWARDS[result][difficulty];
+    if (result === BattleResult.Defeat) {
+        const activity = DEFEAT.waiting + DEFEAT.damage * Math.min(1, Math.max(0, damage)/DEFEAT.fullDamage)
+            + DEFEAT.captures * Math.min(1, Math.max(0, captures)/DEFEAT.fullCaptures);
+        base = Math.floor(base * Math.min(1, activity, Math.max(0, seconds)/DEFEAT.fullSeconds));
+    }
+    const total = Math.floor(base * (1 + multiplier));
+    return { base, bonus: total - base, total, multiplier };
 }

@@ -189,7 +189,6 @@ export class UnitActor extends Component {
         if (target) {
             this.moveDestination = null;
         }
-        this.attackTimer = this.attackInterval;
         if (this.selectionRing) this.selectionRing.active = !!target || !!this.moveDestination;
     }
 
@@ -209,8 +208,9 @@ export class UnitActor extends Component {
         return this.alive && this.currentHp > 0 && this.node?.isValid && this.node.activeInHierarchy;
     }
 
-    takeDamage(amount: number): void {
+    takeDamage(amount: number, attacker?: OwnerType): void {
         if (!this.alive || !this.round?.running) return;
+        if (attacker === OwnerType.Player && this.owner !== attacker) this.round.stats.hit(amount, this.currentHp);
         this.currentHp = Math.max(0, this.currentHp - Math.max(0, amount));
         if (this.currentHp <= 0) {
             this.die();
@@ -218,6 +218,8 @@ export class UnitActor extends Component {
             this.refreshView();
         }
     }
+
+    retire(): void { this.die(); }
 
     private die(): void {
         if (!this.alive || !this.round?.running) return;
@@ -244,7 +246,7 @@ export class UnitActor extends Component {
         // 站桩攻击：不执行移动。
         if (this.attackTimer >= this.attackInterval) {
             this.attackTimer = 0;
-            enemy.takeDamage(this.attack);
+            enemy.takeDamage(this.attack, this.owner);
         }
     }
 

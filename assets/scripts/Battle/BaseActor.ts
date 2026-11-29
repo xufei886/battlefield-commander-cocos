@@ -1,3 +1,5 @@
+import { director } from 'cc';
+import { BattleEvents } from './BattleEvents';
 import type { UnitGrid } from './UnitGrid';
 import type { UnitActor } from './UnitActor';
 import { _decorator, Node, Vec3 } from 'cc';
@@ -62,7 +64,7 @@ export class BaseActor extends BattleTargetActor {
                 target = unit;
             }
         }
-        target?.takeDamage(this.attack);
+        target?.takeDamage(this.attack, this.owner);
     }
 
     protected update(deltaTime: number): void {
@@ -78,6 +80,8 @@ export class BaseActor extends BattleTargetActor {
     }
 
     takeDamage(amount: number, attackerOwner: OwnerType): void {
+        if (this.round?.running && amount > 0 && this.owner === OwnerType.Player && attackerOwner !== this.owner)
+            director.emit(BattleEvents.BaseUnderAttack, this);
         this.damagedTimer = 0;
         super.takeDamage(amount, attackerOwner);
     }

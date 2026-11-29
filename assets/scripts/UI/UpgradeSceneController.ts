@@ -1,3 +1,5 @@
+import { director } from 'cc';
+import { TUTORIAL_EVENT } from '../Core/TutorialProgress';
 import { _decorator, Button, Component, Enum, Label } from 'cc';
 import { BuildingType, buildingTypeName, SceneName, unitTypeName } from '../Core/GameTypes';
 import { buildingToUnitType, getGoldWorkshopStats, getHeadquartersStats, getUnitProductionStats, getUpgradeCost } from '../Core/GameConfig';
@@ -184,11 +186,12 @@ export class UpgradeSceneController extends Component {
         }
 
         GameSaveStore.addBuildingLevel(type, 1);
+        director.emit(TUTORIAL_EVENT, 'upgrade');
         this.refreshAll();
     }
 
     private collectProductionGold(): void {
-        GameSaveStore.collectProductionStorage();
+        if (GameSaveStore.collectProductionStorage() > 0) director.emit(TUTORIAL_EVENT, 'collect');
         this.refreshAll();
     }
 

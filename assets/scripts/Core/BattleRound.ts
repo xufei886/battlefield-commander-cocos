@@ -1,3 +1,4 @@
+import { BattleStats } from './BattleStats';
 export enum BattleResult {
     Victory = 'Victory',
     Defeat = 'Defeat',
@@ -10,6 +11,7 @@ export const RESULT_TITLE: Record<BattleResult, string> = {
 };
 
 export class BattleRound {
+    readonly stats = new BattleStats();
     phase: 'preparing' | 'running' | 'settled' | 'exiting' = 'preparing';
 
     get running(): boolean { return this.phase === 'running'; }

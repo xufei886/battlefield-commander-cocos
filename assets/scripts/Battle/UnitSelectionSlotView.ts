@@ -1,4 +1,5 @@
-import { _decorator, Component, Enum, Label, Slider } from 'cc';
+import { TUTORIAL_EVENT } from '../Core/TutorialProgress';
+import { _decorator, Component, director, Enum, Label, Slider } from 'cc';
 import { UnitType, unitTypeName } from '../Core/GameTypes';
 const { ccclass, property } = _decorator;
 
@@ -20,14 +21,14 @@ export class UnitSelectionSlotView extends Component {
 
     protected onLoad(): void {
         if (this.slider) {
-            this.slider.node.on('slide', this.refreshCountLabel, this);
+            this.slider.node.on('slide', this.onSlide, this);
         }
         if (this.titleLabel) this.titleLabel.string = unitTypeName(this.unitType);
     }
 
     protected onDestroy(): void {
         if (this.slider?.node?.isValid) {
-            this.slider.node.off('slide', this.refreshCountLabel, this);
+            this.slider.node.off('slide', this.onSlide, this);
         }
     }
 
@@ -43,6 +44,12 @@ export class UnitSelectionSlotView extends Component {
     getSelectedCount(): number {
         if (!this.slider) return this.aliveCount;
         return Math.round(this.aliveCount * this.slider.progress);
+    }
+
+    private onSlide(): void {
+        this.refreshCountLabel();
+        director.emit('battle/slide');
+        director.emit(TUTORIAL_EVENT, 'slide');
     }
 
     private refreshCountLabel(): void {

@@ -1,3 +1,6 @@
+import { director, Touch } from 'cc';
+import { TUTORIAL_EVENT } from '../Core/TutorialProgress';
+export const mapGesture = new WeakSet<Touch>();
 import { _decorator, Component, EventTouch, Node, UITransform, Vec2, Vec3 } from 'cc';
 
 const { ccclass, property } = _decorator;
@@ -83,15 +86,24 @@ export class BattleWorldCameraController extends Component {
         const touches = event.getAllTouches();
 
         if (touches.length >= 2) {
+            for (const touch of touches) mapGesture.add(touch);
             this.handlePinchZoom(touches[0].getUILocation(), touches[1].getUILocation());
             return;
         }
 
+        if (event.touch && !mapGesture.has(event.touch)) {
+            if (Vec2.distance(event.getUILocation(), event.getUIStartLocation()) <= 12) return;
+            mapGesture.add(event.touch);
+        }
         const delta = event.getUIDelta();
         const pos = this.worldRoot.position.clone();
         pos.x += delta.x;
         pos.y += delta.y;
-        this.worldRoot.setPosition(this.clampPosition(pos));
+        this.clampPosition(pos);
+        if (pos.x !== this.worldRoot.position.x || pos.y !== this.worldRoot.position.y) {
+            this.worldRoot.setPosition(pos);
+            director.emit(TUTORIAL_EVENT, 'pan');
+        }
     }
 
     private handlePinchZoom(a: Vec2, b: Vec2): void {
@@ -107,7 +119,20 @@ export class BattleWorldCameraController extends Component {
         this.lastPinchDistance = distance;
 
         const currentScale = this.worldRoot.scale.x;
-        const nextScale = Math.max(this.minScale, Math.min(this.maxScale, currentScale * factor));
+        this.zoomTo(currentScale * factor);
+    }
+
+    focus(x: number, y: number): void {
+        if (!this.worldRoot) return;
+        const scale = this.worldRoot.scale.x;
+        this.worldRoot.setPosition(this.clampPosition(new Vec3(-x*scale, -y*scale, 0)));
+    }
+
+    zoomTo(scale: number): void {
+        if (!this.worldRoot) return;
+        const nextScale = Math.max(this.minScale, Math.min(this.maxScale, scale));
+        if (nextScale === this.worldRoot.scale.x) return;
+        director.emit(TUTORIAL_EVENT, 'zoom');
         this.worldRoot.setScale(nextScale, nextScale, 1);
         this.worldRoot.setPosition(this.clampPosition(this.worldRoot.position.clone()));
     }

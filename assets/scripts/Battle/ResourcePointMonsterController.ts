@@ -54,6 +54,7 @@ export class ResourcePointMonsterController extends Component {
             return false;
         }
 
+        if (attackerOwner === OwnerType.Player) this.resourcePoint.round.stats.hit(amount, monster.currentHp);
         monster.takeDamage(amount);
 
         if (!this.hasAliveMonsters() && this.occupyWhenAllDead && this.resourcePoint) {

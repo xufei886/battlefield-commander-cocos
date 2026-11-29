@@ -1,3 +1,7 @@
+import { openPanel } from '../UI/PanelMotion';
+import { BattleStats } from '../Core/BattleStats';
+import { RewardBreakdown } from '../Core/BattleEconomy';
+import { formatTime } from '../Core/GameConfig';
 import { _decorator, Button, Component, Label, Node } from 'cc';
 import { SceneLoader } from '../Core/SceneLoader';
 import { SceneName } from '../Core/GameTypes';
@@ -16,6 +20,8 @@ export class BattleResultPanelController extends Component {
 
     @property(Button)
     backMenuButton: Button | null = null;
+
+    @property(Label) details: Label | null = null;
 
     private eventBound = false;
 
@@ -39,12 +45,13 @@ export class BattleResultPanelController extends Component {
         this.eventBound = false;
     }
 
-    show(result: BattleResult, rewardGold: number): void {
+    show(result: BattleResult, reward: RewardBreakdown, stats: BattleStats): void {
         if (!this.node || !this.node.isValid) {
             return;
         }
 
         this.node.active = true;
+        openPanel(this.node);
         this.node.setSiblingIndex(this.node.parent ? this.node.parent.children.length - 1 : this.node.getSiblingIndex());
         this.bindEventsOnce();
 
@@ -52,8 +59,13 @@ export class BattleResultPanelController extends Component {
             this.resultLabel.string = RESULT_TITLE[result];
         }
 
+        if (this.details) this.details.string = [
+            '作战时间 ' + formatTime(stats.seconds),
+            '基础金币 ' + reward.base + '    资源加成 +' + reward.bonus,
+            '占领资源点 ' + stats.resources.size + '    占领基地 ' + stats.bases.size,
+        ].join('\n');
         if (this.rewardLabel) {
-            this.rewardLabel.string = `获得金币：${Math.floor(rewardGold)}`;
+            this.rewardLabel.string = result === BattleResult.Forfeit ? '主动撤退 · 无副本奖励' : '获得金币 +' + reward.total;
         }
     }
 

@@ -103,7 +103,7 @@ export class GameAudioManager extends Component {
     }
 
     playUpgradeMusic(): void {
-        this.playMusic(this.upgradeBgm || this.mainMenuBgm);
+        this.playMusic(this.mainMenuBgm || this.upgradeBgm);
     }
 
     playBattleMusic(): void {
@@ -120,7 +120,7 @@ export class GameAudioManager extends Component {
         }
 
         if (this.musicSource.clip === clip) {
-            if (!this.muted) {
+            if (!this.muted && !this.musicSource.playing) {
                 this.musicSource.play();
             }
             return;
