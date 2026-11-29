@@ -45,13 +45,14 @@
 
 ## 运行方式
 
-1. 使用 **Cocos Creator 3.8.8** 打开项目。
-2. 打开 `MainMenuScene`。
-3. 确认构建场景列表中包含：
+1. 使用 **Cocos Creator 3.8.8** 打开项目，从 `MainMenuScene` 预览。
+2. 首次体验先进入建筑升级，领取生产处金币并完成一次有效升级，再进入教学副本。正式低、中、高级副本可从主页独立进入。
+3. Web Mobile 构建使用仓库根目录的 `buildConfig_web-mobile.json`。该配置包含主页、升级、教学和三张正式地图，启动场景为主页。在安装了 Creator 的机器上，可从项目根目录运行：
 
-```text
-MainMenuScene
-UpgradeScene
-BattleScene_Easy
-BattleScene_Medium
-BattleScene_Hard
+   ```bash
+   "$CREATOR" --project "$PWD" --build "configPath=$PWD/buildConfig_web-mobile.json"
+   ```
+
+   `CREATOR` 指向 3.8.8 编辑器可执行文件。图形界面构建时应导入该配置，并核对启动场景。
+
+源码测试、数值模拟、资源检查和真机验收步骤见 [开发测试矩阵](docs/development/TEST_MATRIX.md)。
