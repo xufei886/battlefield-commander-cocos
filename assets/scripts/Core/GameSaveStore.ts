@@ -2,7 +2,10 @@ import { sys } from 'cc';
 import { BuildingType } from './GameTypes';
 import { getGoldWorkshopStats } from './GameConfig';
 
+import { newTutorial, TutorialProgress } from './TutorialProgress';
+
 interface SaveData {
+    tutorial: TutorialProgress;
     gold: number;
     buildingLevels: Record<string, number>;
     productionStorage: number;
@@ -13,6 +16,7 @@ const SAVE_KEY = 'battle_commander_editor_first_save_v1';
 
 function defaultSave(): SaveData {
     return {
+        tutorial: newTutorial(),
         gold: 1200,
         buildingLevels: {
             [BuildingType.InfantryCamp]: 1,

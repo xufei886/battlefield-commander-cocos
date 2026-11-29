@@ -15,6 +15,8 @@ import { UnitPrefabBinding } from './PrefabBindings';
 import { UnitSelectionSlotView } from './UnitSelectionSlotView';
 import { BattleResultPanelController } from './BattleResultPanelController';
 
+import { TUTORIAL_EVENT } from '../Core/TutorialProgress';
+
 const { ccclass, property } = _decorator;
 
 interface ProducerRuntime {
@@ -322,6 +324,7 @@ export class BattleSceneController extends Component {
             slot.setAliveCount(this.countUnits(PLAYER_OWNER, slot.unitType));
         }
         this.setAttackPanelVisible(true);
+        director.emit(TUTORIAL_EVENT, 'panel');
         this.setTargetHint(false);
     }
 
@@ -343,6 +346,7 @@ export class BattleSceneController extends Component {
         this.setAttackPanelVisible(false);
         this.awaitingTarget = this.pendingSquad.length > 0;
         this.setTargetHint(this.awaitingTarget);
+        director.emit(TUTORIAL_EVENT, this.awaitingTarget ? 'dispatch' : 'cancel');
     }
 
     private issueAttackOrder(target: BattleTargetActor): void {
@@ -354,6 +358,7 @@ export class BattleSceneController extends Component {
             for (const unit of this.pendingSquad) {
                 if (unit.isAlive()) unit.setMoveDestination(rallyWorld);
             }
+            director.emit(TUTORIAL_EVENT, 'rally');
             this.pendingSquad = [];
             this.awaitingTarget = false;
             this.setTargetHint(false);
@@ -368,12 +373,14 @@ export class BattleSceneController extends Component {
         for (const unit of this.pendingSquad) {
             if (unit.isAlive()) unit.setTarget(target);
         }
+        director.emit(TUTORIAL_EVENT, 'order');
         this.pendingSquad = [];
         this.awaitingTarget = false;
         this.setTargetHint(false);
     }
 
     private closeAttackPanel(): void {
+        director.emit(TUTORIAL_EVENT, 'cancel');
         this.selectedBase = null;
         this.pendingSquad = [];
         this.awaitingTarget = false;
@@ -382,6 +389,10 @@ export class BattleSceneController extends Component {
     }
 
     private onTargetOwnerChanged(target: BattleTargetActor): void {
+        if (!this.round.running) return;
+        if (this.resourcePoints.includes(target as ResourcePointActor) && target.owner === PLAYER_OWNER) {
+            director.emit(TUTORIAL_EVENT, 'capture');
+        }
         if (this.bases.includes(target as BaseActor)) {
             for (const p of this.producers) {
                 if (p.base === target) this.configureProducer(p);
@@ -442,6 +453,7 @@ export class BattleSceneController extends Component {
         this.setAttackPanelVisible(false);
         this.setTargetHint(false);
 
+        director.emit(TUTORIAL_EVENT, 'result', finalReward);
         if (this.resultPanel) {
             this.resultPanel.show(result, finalReward);
         } else {
