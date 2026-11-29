@@ -1,0 +1,31 @@
+{
+  "platform": "web-mobile",
+  "name": "BattlefieldCommander",
+  "scenes": [
+    {
+      "url": "db://assets/Scene/MainMenuScene.scene",
+      "uuid": "8038dd19-10dd-4c2b-bb3f-dc8d2de847a6"
+    },
+    {
+      "url": "db://assets/Scene/UpgradeScene.scene",
+      "uuid": "83c4bd5b-c283-4d8d-a60c-d121e5d68a41"
+    },
+    {
+      "url": "db://assets/Scene/TutorialScene.scene",
+      "uuid": "d5e532e4-10db-440b-bbe8-f4808eddd811"
+    },
+    {
+      "url": "db://assets/Scene/BattleScene_Easy.scene",
+      "uuid": "a4654c75-0a5d-4cb8-9f0c-8eedfda3681a"
+    },
+    {
+      "url": "db://assets/Scene/BattleScene_Medium.scene",
+      "uuid": "854a744b-665b-4323-8b9f-417af5ad56cc"
+    },
+    {
+      "url": "db://assets/Scene/BattleScene_Hard.scene",
+      "uuid": "787ff2d7-03c3-4dd4-af0f-a15bd1627b70"
+    }
+  ],
+  "startScene": "8038dd19-10dd-4c2b-bb3f-dc8d2de847a6"
+}

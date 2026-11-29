@@ -104,7 +104,7 @@ def check_file(path):
             assert typename(target) == expected, (field, typename(target))
             assert field in source, (field, typename(source))
         elif t == "BattleSceneController":
-            maps = {"Easy":(0,3,3), "Medium":(1,4,5), "Hard":(2,8,8)}
+            maps = {"Easy":(0,3,3), "Medium":(1,4,5), "Hard":(2,8,8), "TutorialScene":(0,2,1)}
             difficulty, bases, resources = maps[path.stem.split("_")[-1]]
             assert obj["debugDifficulty"] == difficulty
             actors = [typed(ref,"BaseActor") for ref in obj["bases"]]
@@ -131,7 +131,26 @@ def check_file(path):
                                 ("confirmAttackButton","cc.Button"),("cancelAttackButton","cc.Button")]:
                 typed(obj[field],kind)
             assert [typed(r,"UnitSelectionSlotView")["unitType"] for r in obj["selectionSlots"]] == list(range(4))
-            assert obj["maxUnitsSafetyLimit"] == 500
+            assert obj["maxUnitsSafetyLimit"] == (48 if path.stem == "TutorialScene" else 500)
+        elif t == "TrainingMission":
+            assert path.stem == "TutorialScene"
+            typed(obj["instruction"],"cc.Label")
+            typed(obj["arrow"],"cc.Node")
+            assert len(obj["targets"]) == 10
+            for target in obj["targets"]: typed(target,"cc.Node")
+        elif t == "BattleMapHud":
+            for field, kind in [("cameraRig","BattleWorldCameraController"),("chart","cc.Graphics"),
+                                ("home","cc.Button"),("alert","cc.Button"),("zoom","cc.Button")]:
+                typed(obj[field],kind)
+            assert paths[obj["marker"]["__uuid__"]].stem == "MiniMapMarker"
+            battle = next(x for x in data if typename(x) == "BattleSceneController")
+            assert obj["bases"] == battle["bases"] and obj["resources"] == battle["resourcePoints"]
+        elif t == "SettingsOptions":
+            for field in ("music","effects"):
+                typed(typed(obj[field],"cc.Slider")["_handle"],"cc.Sprite")
+            for field in ("mute","quality","replay"): typed(obj[field],"cc.Button")
+        elif t == "BattleResultPanelController":
+            typed(obj["details"],"cc.Label")
         elif t == "TutorialGuide":
             for field, kind in [("hint","cc.Label"),("action","cc.Button"),("actionText","cc.Label")]:
                 typed(obj[field],kind)
@@ -148,7 +167,7 @@ def check_file(path):
         elif t == "SettingsPanelController":
             for field in ["closeButton","backMenuButton","endBattleButton"]:
                 typed(obj[field],"cc.Button")
-    assert counts["TutorialGuide"] == int(path.stem in {"MainMenuScene","UpgradeScene","BattleScene_Easy"})
+    assert counts["TutorialGuide"] == int(path.stem in {"MainMenuScene","UpgradeScene","TutorialScene"})
 
 
 files = sorted([*ASSETS.rglob("*.scene"), *ASSETS.rglob("*.prefab")])
@@ -158,3 +177,12 @@ for path in files:
     except Exception as error:
         raise RuntimeError(path) from error
 print(f"{len(files)} scenes/prefabs, {len(scripts)} script metadata entries, {len(paths)} project UUIDs checked")
+
+build = read(ASSETS.parent / "buildConfig_web-mobile.json")
+assert build["platform"] == "web-mobile"
+assert paths[build["startScene"]].stem == "MainMenuScene"
+assert len(build["scenes"]) == 6
+assert {paths[s["uuid"]] for s in build["scenes"]} == set(ASSETS.rglob("*.scene"))
+for item in build["scenes"]:
+    assert ASSETS.parent / item["url"].removeprefix("db://") == paths[item["uuid"]]
+print("Web Mobile configuration: six scenes, MainMenuScene entry")
