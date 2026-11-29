@@ -19,7 +19,7 @@ export function settlement(difficulty: BattleDifficulty, result: BattleResult, r
     if (result === BattleResult.Defeat) {
         const activity = DEFEAT.waiting + DEFEAT.damage * Math.min(1, Math.max(0, damage)/DEFEAT.fullDamage)
             + DEFEAT.captures * Math.min(1, Math.max(0, captures)/DEFEAT.fullCaptures);
-        base = Math.floor(base * Math.min(1, activity, Math.max(0, seconds)/DEFEAT.fullSeconds));
+        base = Math.floor(base * activity * Math.min(1, Math.max(0, seconds)/DEFEAT.fullSeconds));
     }
     const total = Math.floor(base * (1 + multiplier));
     return { base, bonus: total - base, total, multiplier };

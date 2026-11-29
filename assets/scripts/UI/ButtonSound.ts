@@ -1,3 +1,5 @@
+import { DisplayPrefs } from '../Core/DisplayPrefs';
+import { Tween, tween, Vec3 } from 'cc';
 import { _decorator, Button, Component, Enum } from 'cc';
 import { GameAudioManager } from '../Core/GameAudioManager';
 
@@ -19,7 +21,10 @@ export class ButtonSound extends Component {
 
     private button: Button | null = null;
 
+    private readonly restScale = new Vec3();
+
     protected onLoad(): void {
+        this.restScale.set(this.node.scale);
         this.button = this.getComponent(Button);
         const node = this.button?.node;
         if (!node || !node.isValid) return;
@@ -33,6 +38,11 @@ export class ButtonSound extends Component {
     }
 
     private play(): void {
+        if (!DisplayPrefs.simple && this.button?.transition !== Button.Transition.SCALE) {
+            Tween.stopAllByTarget(this.node);
+            this.node.setScale(this.restScale.clone().multiplyScalar(0.95));
+            tween(this.node).to(0.11, { scale: this.restScale.clone() }).start();
+        }
         const audio = GameAudioManager.instance;
         if (!audio) return;
 

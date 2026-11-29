@@ -1,3 +1,5 @@
+import { tween, Tween } from 'cc';
+import { DisplayPrefs } from '../Core/DisplayPrefs';
 import { _decorator, Color, Component, Node, Sprite, UITransform } from 'cc';
 import { OwnerType } from '../Core/GameTypes';
 import { BattleTargetActor } from './BattleTargetActor';
@@ -56,7 +58,13 @@ export class TerritoryCircleView extends Component {
         if (!force && this.lastOwner === this.targetActor.owner) return;
 
         this.lastOwner = this.targetActor.owner;
-        this.circleSprite.color = this.getOwnerColor(this.targetActor.owner);
+        const color = this.getOwnerColor(this.targetActor.owner);
+        Tween.stopAllByTarget(this.circleSprite);
+        if (force || DisplayPrefs.simple) this.circleSprite.color = color;
+        else {
+            this.circleSprite.color = new Color(color.r, color.g, color.b, 205);
+            tween(this.circleSprite).to(0.45, { color }).start();
+        }
     }
 
     private getOwnerColor(owner: OwnerType): Color {

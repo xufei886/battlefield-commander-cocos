@@ -2,7 +2,7 @@ import { sys } from 'cc';
 import { BuildingType } from './GameTypes';
 import { accrueProduction, getGoldWorkshopStats } from './GameConfig';
 
-import { migrateTutorial, newTutorial, TutorialProgress } from './TutorialProgress';
+import { LessonRun, migrateTutorial, newTutorial, TutorialProgress } from './TutorialProgress';
 
 interface SaveData {
     tutorial: TutorialProgress;
@@ -80,9 +80,9 @@ export class GameSaveStore {
         this.save();
     }
 
-    static finishTraining(gold: number): boolean {
+    static finishTraining(run: LessonRun, gold: number): boolean {
         const save = this.load();
-        if (save.tutorial.status !== 'active' || !save.tutorial.collected || !save.tutorial.upgraded) return false;
+        if (run.next !== undefined || save.tutorial.status !== 'active' || !save.tutorial.collected || !save.tutorial.upgraded) return false;
         const pay = !save.trainingPaid;
         save.tutorial.status = 'complete';
         if (pay) save.gold += gold;

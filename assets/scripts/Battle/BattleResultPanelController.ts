@@ -45,7 +45,7 @@ export class BattleResultPanelController extends Component {
         this.eventBound = false;
     }
 
-    show(result: BattleResult, reward: RewardBreakdown, stats: BattleStats): void {
+    show(result: BattleResult, reward: RewardBreakdown, stats: BattleStats, training = false): void {
         if (!this.node || !this.node.isValid) {
             return;
         }
@@ -61,9 +61,9 @@ export class BattleResultPanelController extends Component {
 
         if (this.details) this.details.string = [
             '作战时间 ' + formatTime(stats.seconds),
-            '基础金币 ' + reward.base + '    资源加成 +' + reward.bonus,
+            '基础金币 ' + reward.base + '    资源加成 +' + reward.bonus + '（' + Math.round(reward.multiplier * 100) + '%）',
             '占领资源点 ' + stats.resources.size + '    占领基地 ' + stats.bases.size,
-        ].join('\n');
+        ].join('\n') + (training && result === BattleResult.Victory ? '\n返回主页，用金币继续建设基地。' : '');
         if (this.rewardLabel) {
             this.rewardLabel.string = result === BattleResult.Forfeit ? '主动撤退 · 无副本奖励' : '获得金币 +' + reward.total;
         }

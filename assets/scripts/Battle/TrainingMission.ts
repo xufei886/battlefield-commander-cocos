@@ -5,7 +5,7 @@ import { TRAINING_GOLD } from '../Core/BattleEconomy';
 
 const { ccclass, property } = _decorator;
 const instructions = [
-    '单指拖动战场，寻找基地和蓝色据点。',
+    '单指左右拖动地图；若已看全图，可先点缩放。',
     '双指张开或捏合，改变地图比例。',
     '点箭头标出的己方基地，打开出兵面板。',
     '拖动任一兵种滑条，保留至少一名士兵。',
@@ -20,8 +20,11 @@ const instructions = [
 @ccclass('TrainingMission')
 export class TrainingMission extends Component {
     @property(Label) instruction: Label | null = null;
+    @property(Node) guideRoot: Node | null = null;
     @property(Node) arrow: Node | null = null;
     @property([Node]) targets: Node[] = [];
+    @property({ min: 1, max: 8 }) raidSize = 4;
+    raidLaunched = false;
     readonly lesson = new LessonRun();
     private readonly pos = new Vec3();
 
@@ -32,6 +35,12 @@ export class TrainingMission extends Component {
     protected onDisable(): void { director.off(TUTORIAL_EVENT, this.observe, this); }
 
     private observe(action: string): void {
+        if (action === 'result') {
+            if (this.guideRoot) this.guideRoot.active = false;
+            if (this.arrow) this.arrow.active = false;
+            this.enabled = false;
+            return;
+        }
         if (action !== 'victory' && this.lesson.accept(action)) this.render();
     }
     private render(): void {
@@ -57,6 +66,6 @@ export class TrainingMission extends Component {
     finish(): boolean {
         if (!this.lesson.accept('victory')) return false;
         if (this.instruction) this.instruction.string = '14/14  教学胜利！返回主页继续升级。';
-        return GameSaveStore.finishTraining(TRAINING_GOLD);
+        return GameSaveStore.finishTraining(this.lesson, TRAINING_GOLD);
     }
 }

@@ -1,4 +1,4 @@
-import { _decorator, Button, Component, director, Label } from 'cc';
+import { _decorator, Button, Component, director, Label, Node, Vec3 } from 'cc';
 import { GameSaveStore } from '../Core/GameSaveStore';
 import { SceneName } from '../Core/GameTypes';
 import { SceneLoader } from '../Core/SceneLoader';
@@ -11,6 +11,29 @@ export class TutorialGuide extends Component {
     @property(Button) action: Button | null = null;
     @property(Label) actionText: Label | null = null;
     @property(Button) enterLesson: Button | null = null;
+
+    @property(Node) cue: Node | null = null;
+    @property(Node) upgradeEntry: Node | null = null;
+    @property(Node) collectTarget: Node | null = null;
+    @property([Button]) upgrades: Button[] = [];
+    private state = newTutorial();
+    private readonly cuePosition = new Vec3();
+
+    protected lateUpdate(): void {
+        if (!this.cue) return;
+        const state = this.state;
+        let target = this.enterLesson?.node;
+        if (!state.collected || !state.upgraded) {
+            target = this.upgradeEntry || (!state.collected ? this.collectTarget :
+                this.upgrades.find(button => button.interactable)?.node);
+        }
+        this.cue.active = state.status === 'active' && !!target?.activeInHierarchy;
+        if (this.cue.active && target) {
+            this.cuePosition.set(target.worldPosition);
+            this.cuePosition.y += 42;
+            this.cue.setWorldPosition(this.cuePosition);
+        }
+    }
 
     protected onEnable(): void {
         this.action?.node.on(Button.EventType.CLICK, this.toggle, this);
@@ -35,11 +58,13 @@ export class TutorialGuide extends Component {
         if (this.node.scene.name === SceneName.Tutorial) SceneLoader.load(SceneName.MainMenu);
         else this.render();
     }
-    private render(): void {
+    private render(event?: string): void {
+        if (event && !['upgrade', 'collect', 'result'].includes(event)) return;
         const scene = this.node.scene.name;
         const state = GameSaveStore.load().tutorial;
+        this.state = state;
         const active = state.status === 'active';
-        if (this.enterLesson) this.enterLesson.node.active = active;
+        if (this.enterLesson) this.enterLesson.node.active = active && (state.collected && state.upgraded);
         if (this.action) this.action.node.active = active || scene === SceneName.MainMenu;
         if (this.actionText) this.actionText.string = active ? '跳过教程' : '重开教程';
         if (!this.hint || scene === SceneName.Tutorial) return;

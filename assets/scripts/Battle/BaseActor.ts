@@ -37,6 +37,7 @@ export class BaseActor extends BattleTargetActor {
     attackInterval = 1;
 
     private attackTimer = 0;
+    private nextAlert = 0;
     private damagedTimer = 0;
     private grid: UnitGrid<UnitActor> | null = null;
     private unitsRoot: Node | null = null;
@@ -80,8 +81,11 @@ export class BaseActor extends BattleTargetActor {
     }
 
     takeDamage(amount: number, attackerOwner: OwnerType): void {
-        if (this.round?.running && amount > 0 && this.owner === OwnerType.Player && attackerOwner !== this.owner)
+        if (this.round?.running && amount > 0 && this.owner === OwnerType.Player &&
+            attackerOwner !== this.owner && this.round.stats.seconds >= this.nextAlert) {
+            this.nextAlert = this.round.stats.seconds + 2;
             director.emit(BattleEvents.BaseUnderAttack, this);
+        }
         this.damagedTimer = 0;
         super.takeDamage(amount, attackerOwner);
     }

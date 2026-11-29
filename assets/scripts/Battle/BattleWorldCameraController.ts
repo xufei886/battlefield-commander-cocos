@@ -49,6 +49,7 @@ export class BattleWorldCameraController extends Component {
 
         if (!this.eventArea || !this.eventArea.isValid) return;
 
+        this.eventArea.on(Node.EventType.TOUCH_START, this.onTouchStart, this, true);
         this.eventArea.on(Node.EventType.TOUCH_MOVE, this.onTouchMove, this);
         this.eventArea.on(Node.EventType.TOUCH_END, this.onTouchEnd, this);
         this.eventArea.on(Node.EventType.TOUCH_CANCEL, this.onTouchEnd, this);
@@ -58,9 +59,16 @@ export class BattleWorldCameraController extends Component {
         const area = this.eventArea;
         if (!area || !area.isValid) return;
 
+        area.off(Node.EventType.TOUCH_START, this.onTouchStart, this, true);
         area.off(Node.EventType.TOUCH_MOVE, this.onTouchMove, this);
         area.off(Node.EventType.TOUCH_END, this.onTouchEnd, this);
         area.off(Node.EventType.TOUCH_CANCEL, this.onTouchEnd, this);
+    }
+
+    private onTouchStart(event: EventTouch): void {
+        const all = event.getAllTouches();
+        if (all.length > 1) for (const touch of all) mapGesture.add(touch);
+        else if (event.touch) mapGesture.delete(event.touch);
     }
 
     private refreshSizes(): void {

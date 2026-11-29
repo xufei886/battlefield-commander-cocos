@@ -94,6 +94,10 @@ export class BattleSceneController extends Component {
     @property(TrainingMission) training: TrainingMission | null = null;
     @property(Button) cancelOrderButton: Button | null = null;
 
+    @property(Button) retargetButton: Button | null = null;
+    @property(Node) orderMarker: Node | null = null;
+    private lastSquad: UnitActor[] = [];
+
     private difficulty: BattleDifficulty = BattleDifficulty.Easy;
     private elapsed = 0;
     private readonly round = new BattleRound();
@@ -112,6 +116,7 @@ export class BattleSceneController extends Component {
     protected onLoad(): void {
         this.difficulty = BattleRuntimeData.consumeDifficulty(this.debugDifficulty);
 
+        this.safeOn(this.retargetButton, this.retarget);
         this.safeOn(this.cancelOrderButton, this.closeAttackPanel);
         this.safeOn(this.settingsButton, this.openSettings);
         this.safeOn(this.confirmAttackButton, this.confirmAttackSelection);
@@ -141,6 +146,7 @@ export class BattleSceneController extends Component {
     protected onDestroy(): void {
         this.round.exit();
         this.settingsPanel?.setBattleMode(false);
+        this.safeOff(this.retargetButton, this.retarget);
         this.safeOff(this.cancelOrderButton, this.closeAttackPanel);
         this.safeOff(this.settingsButton, this.openSettings);
         this.safeOff(this.confirmAttackButton, this.confirmAttackSelection);
@@ -240,7 +246,8 @@ export class BattleSceneController extends Component {
         }
         const start = this.nextProducer;
         for (let offset = 0; offset < this.producers.length; offset++) {
-            const free = this.maxUnitsSafetyLimit - this.allUnits.length;
+            const reserved = this.training && !this.training.raidLaunched ? this.training.raidSize : 0;
+            const free = this.maxUnitsSafetyLimit - reserved - this.allUnits.length;
             if (free <= 0) break;
             const index = (start + offset) % this.producers.length;
             const p = this.producers[index];
@@ -341,6 +348,7 @@ export class BattleSceneController extends Component {
     private openAttackPanel(base: BaseActor): void {
         if (this.training && !this.training.canSelect) return;
         this.selectedBase = base;
+        this.markTarget(base);
         for (const slot of this.selectionSlots) {
             slot.setAliveCount(this.countUnits(PLAYER_OWNER, slot.unitType));
         }
@@ -391,6 +399,8 @@ export class BattleSceneController extends Component {
         }
         const friendlyBase = target.node.getComponent(BaseActor);
         if (friendlyBase && friendlyBase.owner === PLAYER_OWNER) {
+            this.lastSquad = this.pendingSquad;
+            this.markTarget(target);
             const rallyWorld = friendlyBase.getRallyWorldPosition();
             for (const unit of this.pendingSquad) {
                 if (unit.isAlive()) unit.setMoveDestination(rallyWorld);
@@ -407,6 +417,8 @@ export class BattleSceneController extends Component {
             return;
         }
 
+        this.lastSquad = this.pendingSquad;
+        this.markTarget(target);
         for (const unit of this.pendingSquad) {
             if (unit.isAlive()) unit.setTarget(target);
         }
@@ -416,8 +428,25 @@ export class BattleSceneController extends Component {
         this.setTargetHint(true, '进攻指令已送达 · 点基地可重新调度');
     }
 
+    private markTarget(target: BattleTargetActor): void {
+        const marker = this.orderMarker;
+        if (!marker?.parent) return;
+        const point = marker.parent.inverseTransformPoint(new Vec3(), target.node.worldPosition);
+        marker.setPosition(point.x, point.y + 70, point.z);
+        marker.active = true;
+    }
+
+    private retarget(): void {
+        if (!this.round.running || this.training) return;
+        this.pendingSquad = this.lastSquad.filter(unit => unit.isAlive());
+        this.lastSquad = this.pendingSquad;
+        this.awaitingTarget = this.pendingSquad.length > 0;
+        this.setTargetHint(true, this.awaitingTarget ? '重新选择目标 · ' + this.pendingSquad.length + ' 人' : '原部队已阵亡，请从基地重新选兵');
+    }
+
     private closeAttackPanel(): void {
         director.emit(TUTORIAL_EVENT, 'cancel');
+        if (this.orderMarker) this.orderMarker.active = false;
         this.selectedBase = null;
         this.pendingSquad = [];
         this.awaitingTarget = false;
@@ -429,9 +458,15 @@ export class BattleSceneController extends Component {
         if (!this.round.running) return;
         if (this.resourcePoints.includes(target as ResourcePointActor) && target.owner === PLAYER_OWNER) {
             this.round.stats.resources.add(target.node.uuid);
-            if (this.training?.lesson.next === 'capture') {
+            if (this.training?.lesson.next === 'capture' && !this.training.raidLaunched) {
                 const home = this.bases.find(base => base.owner === PLAYER_OWNER);
-                if (home) for (const unit of this.allUnits.filter(u => u.owner !== PLAYER_OWNER)) unit.setTarget(home);
+                const fort = this.bases.find(base => base.owner !== PLAYER_OWNER);
+                if (home && fort) {
+                    this.training.raidLaunched = true;
+                    for (let i = 0; i < this.training.raidSize; i++) {
+                        this.spawnUnit(fort, fort.owner, i % 4)?.setTarget(home);
+                    }
+                }
             }
             director.emit(TUTORIAL_EVENT, 'capture');
             if (!this.awaitingTarget) this.setTargetHint(true, '资源点已占领 · 本局结算倍率提高');
@@ -494,6 +529,8 @@ export class BattleSceneController extends Component {
 
     private finishBattle(result: BattleResult): void {
         if (!this.round.settle()) return;
+        this.awaitingTarget = false;
+        if (this.orderMarker) this.orderMarker.active = false;
         const stats = this.round.stats;
         const reward = settlement(this.difficulty, result, this.getPlayerResourceMultiplier(),
             stats.seconds, stats.damage, stats.captures);
@@ -509,7 +546,7 @@ export class BattleSceneController extends Component {
 
         director.emit(TUTORIAL_EVENT, 'result', result);
         if (this.resultPanel) {
-            this.resultPanel.show(result, reward, stats);
+            this.resultPanel.show(result, reward, stats, !!this.training);
         } else {
             console.warn('[BattleSceneController] 没有绑定 Result Panel，无法显示结算面板。');
         }
@@ -562,6 +599,8 @@ export class BattleSceneController extends Component {
     }
 
     private setTargetHint(visible: boolean, text = '请选择目标：AI 基地、资源点，或己方基地回防'): void {
+        if (this.retargetButton) this.retargetButton.node.active = this.round.running && !this.training &&
+            !this.awaitingTarget && !this.attackPanelRoot?.active && this.lastSquad.length > 0;
         if (this.cancelOrderButton) this.cancelOrderButton.node.active = visible && this.awaitingTarget;
         if (!this.targetHintLabel) return;
         this.targetHintLabel.node.active = visible;

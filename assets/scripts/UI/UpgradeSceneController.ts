@@ -1,3 +1,4 @@
+import { openPanel } from './PanelMotion';
 import { director } from 'cc';
 import { TUTORIAL_EVENT } from '../Core/TutorialProgress';
 import { _decorator, Button, Component, Enum, Label } from 'cc';
@@ -21,6 +22,8 @@ export class BuildingCardBinding {
 
 @ccclass('UpgradeSceneController')
 export class UpgradeSceneController extends Component {
+    @property(Label) changeLabel: Label | null = null;
+
     @property(Label)
     goldLabel: Label | null = null;
 
@@ -186,12 +189,30 @@ export class UpgradeSceneController extends Component {
         }
 
         GameSaveStore.addBuildingLevel(type, 1);
+        this.showChange(buildingTypeName(type) + ' 升至 ' + (level + 1) + ' 级 · −' + cost + ' 金');
         director.emit(TUTORIAL_EVENT, 'upgrade');
         this.refreshAll();
     }
 
+    private hideChange = (): void => {
+        if (this.changeLabel) this.changeLabel.node.active = false;
+    };
+
+    private showChange(text: string): void {
+        if (!this.changeLabel) return;
+        this.changeLabel.string = text;
+        this.changeLabel.node.active = true;
+        openPanel(this.changeLabel.node);
+        this.unschedule(this.hideChange);
+        this.scheduleOnce(this.hideChange, 1.6);
+    }
+
     private collectProductionGold(): void {
-        if (GameSaveStore.collectProductionStorage() > 0) director.emit(TUTORIAL_EVENT, 'collect');
+        const collected = GameSaveStore.collectProductionStorage();
+        if (collected > 0) {
+            this.showChange('领取 +' + collected + ' 金币');
+            director.emit(TUTORIAL_EVENT, 'collect');
+        }
         this.refreshAll();
     }
 
