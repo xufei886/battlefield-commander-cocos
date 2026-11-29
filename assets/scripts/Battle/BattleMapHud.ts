@@ -1,3 +1,4 @@
+import { TUTORIAL_EVENT } from '../Core/TutorialProgress';
 import { _decorator, Button, Color, Component, director, EventTouch, Graphics, instantiate, Label, Node, Prefab, UITransform, Vec3 } from 'cc';
 import { BattleWorldCameraController } from './BattleWorldCameraController';
 import { BaseActor } from './BaseActor';
@@ -41,6 +42,7 @@ export class BattleMapHud extends Component {
         this.home?.node.on(Button.EventType.CLICK, this.focusHome, this);
         this.alert?.node.on(Button.EventType.CLICK, this.focusAlert, this);
         this.zoom?.node.on(Button.EventType.CLICK, this.adjustZoom, this);
+        director.on(TUTORIAL_EVENT, this.onBattleEvent, this);
         director.on(BattleEvents.BaseUnderAttack, this.warn, this);
     }
     protected onDisable(): void {
@@ -48,7 +50,11 @@ export class BattleMapHud extends Component {
         this.home?.node?.off(Button.EventType.CLICK, this.focusHome, this);
         this.alert?.node?.off(Button.EventType.CLICK, this.focusAlert, this);
         this.zoom?.node?.off(Button.EventType.CLICK, this.adjustZoom, this);
+        director.off(TUTORIAL_EVENT, this.onBattleEvent, this);
         director.off(BattleEvents.BaseUnderAttack, this.warn, this);
+    }
+    private onBattleEvent(event: string): void {
+        if (event === 'result') this.node.active = false;
     }
     private focusHome(): void {
         const base = this.bases.find(b => b.owner === OwnerType.Player);

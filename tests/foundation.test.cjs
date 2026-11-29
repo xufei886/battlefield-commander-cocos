@@ -510,3 +510,75 @@ test('settings restore music, effects, mute and quality; returning to upgrade pr
     DisplayPrefs.reduced=undefined;assert.equal(DisplayPrefs.simple,true);
     audio.onDestroy();
 });
+
+test('serialized training layout supports guard capture, scripted raid, rally and victory under actor updates', () => {
+    const { readFileSync } = require('node:fs');
+    const data = JSON.parse(readFileSync(require('node:path').join(__dirname,'../assets/Scene/TutorialScene.scene')));
+    const record = data.find(x => x.unitPrefabs);
+    const get = ref => data[ref.__id__];
+    const { TrainingMission } = require('../assets/scripts/Battle/TrainingMission');
+    const { ResourcePointMonsterController } = require('../assets/scripts/Battle/ResourcePointMonsterController');
+    const { MonsterActor } = require('../assets/scripts/Battle/MonsterActor');
+    const c = new BattleSceneController();
+    const world = new Node();
+    c.unitsRoot = new Node(); world.addChild(c.unitsRoot);
+    c.training = new TrainingMission(); c.training.onEnable();
+    const place = (actor, props) => {
+        const loc = get(props.node)._lpos;
+        actor.node.setPosition(loc.x,loc.y,0);
+        world.addChild(actor.node);
+        for (const key of ['actorId','owner','currentHp','maxHp','captureHpAfterOccupied'])
+            actor[key] = props[key];
+        return actor;
+    };
+    c.bases = record.bases.map(ref => {
+        const props = get(ref), base = place(new BaseActor(),props);
+        base.spawnPoints = props.spawnPoints.map(r => {
+            const loc=get(r)._lpos, spawn=new Node();
+            spawn.setPosition(loc.x,loc.y,0);base.node.addChild(spawn);return spawn;
+        });
+        return base;
+    });
+    const resource = place(new ResourcePointActor(),get(record.resourcePoints[0]));
+    c.resourcePoints = [resource];
+    const guards = new ResourcePointMonsterController();
+    const guardConfig = data.find(x => x.monsterPrefab);
+    guards.resourcePoint = resource;
+    guards.monsters = Array.from({length:guardConfig.monsterCount},() => {
+        const guard = new MonsterActor(); guard.initialize(guardConfig.monsterHp);return guard;
+    });
+    resource.getComponent = () => guards;
+    for (const key of ['initialAiSpawnEachType','initialPlayerSpawnEachType','maxUnitsSafetyLimit']) c[key]=record[key];
+    c.unitPrefabs = record.unitPrefabs.map(r => ({unitType:get(r).unitType,prefab:() => new UnitActor().node}));
+    c.selectionSlots = [0,1,2,3].map(unitType => ({
+        unitType, alive:0, setAliveCount(n){ this.alive=n; }, getSelectedCount(){ return this.alive; },
+    }));
+    c.resultPanel = new BattleResultPanelController();
+    c.resultPanel.resultLabel = new Component();
+    Save.load().tutorial.collected = Save.load().tutorial.upgraded = true;
+    c.onLoad();
+    assert.equal(c.allUnits.length,12);
+    const [home,fort] = c.bases;
+    const dt=1/30;
+    function advance(seconds,until) {
+        for (let i=0;i<seconds/dt && !until();i++) {
+            c.update(dt);
+            for (const u of c.allUnits.slice()) u.update(dt);
+            for (const base of c.bases) base.update(dt);
+            assert.ok(c.allUnits.length<=48);
+        }
+        assert.ok(until(),'expected training condition within '+seconds+' simulated seconds');
+    }
+    director.emit(TUTORIAL_EVENT,'pan'); director.emit(TUTORIAL_EVENT,'zoom');
+    c.onTargetTapped(home); director.emit(TUTORIAL_EVENT,'slide');
+    c.confirmAttackSelection(); c.onTargetTapped(resource);
+    advance(90,() => resource.owner===1);
+    assert.equal(guards.monsters.length,0);
+    assert.equal(c.allUnits.filter(u => u.owner!==1).length,4);
+    c.onTargetTapped(home);c.confirmAttackSelection();c.onTargetTapped(home);
+    c.onTargetTapped(home);c.confirmAttackSelection();c.onTargetTapped(fort);
+    advance(180,() => !c.round.running);
+    assert.equal(c.resultPanel.resultLabel.string,'胜利');
+    assert.equal(Save.getGold(),1400);
+    c.training.onDisable();c.onDestroy();
+});

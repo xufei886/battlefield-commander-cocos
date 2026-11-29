@@ -48,6 +48,7 @@ export class SettingsPanelController extends Component {
 
     show(): void {
         if (this.node && this.node.isValid) {
+            if (this.node.parent) this.node.setSiblingIndex(this.node.parent.children.length - 1);
             this.node.active = true;
             openPanel(this.node);
         }
