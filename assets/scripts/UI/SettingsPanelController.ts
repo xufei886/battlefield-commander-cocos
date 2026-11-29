@@ -1,5 +1,5 @@
 import { SceneLoader } from '../Core/SceneLoader';
-import { _decorator, Button, Component, director, game, Node, sys } from 'cc';
+import { _decorator, Button, Component, game, Node, sys } from 'cc';
 
 const { ccclass, property } = _decorator;
 

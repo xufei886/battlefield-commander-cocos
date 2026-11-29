@@ -1,4 +1,6 @@
-import { _decorator, Node, randomRange, Vec3 } from 'cc';
+import type { UnitGrid } from './UnitGrid';
+import type { UnitActor } from './UnitActor';
+import { _decorator, Node, Vec3 } from 'cc';
 import { OwnerType } from '../Core/GameTypes';
 import { BattleTargetActor } from './BattleTargetActor';
 
@@ -29,10 +31,44 @@ export class BaseActor extends BattleTargetActor {
     @property(Node)
     rallyPoint: Node | null = null;
 
+    @property({ tooltip: '基地自动防守的攻击间隔（秒）' })
+    attackInterval = 1;
+
+    private attackTimer = 0;
     private damagedTimer = 0;
+    private grid: UnitGrid<UnitActor> | null = null;
+    private unitsRoot: Node | null = null;
+    private readonly mapPosition = new Vec3();
+
+    bindDefense(grid: UnitGrid<UnitActor>, unitsRoot: Node | null): void {
+        this.grid = grid;
+        this.unitsRoot = unitsRoot;
+    }
+
+    private defend(deltaTime: number): void {
+        if (!this.grid || !this.unitsRoot || this.attack <= 0 || this.attackRange <= 0) return;
+        this.attackTimer += deltaTime;
+        if (this.attackTimer < Math.max(0.1, this.attackInterval)) return;
+        this.attackTimer = 0;
+        const center = this.unitsRoot.inverseTransformPoint(this.mapPosition, this.node.worldPosition);
+        let target: UnitActor | null = null;
+        let nearest = this.attackRange * this.attackRange;
+        for (const unit of this.grid.near(center.x, center.y, this.attackRange)) {
+            if (!unit.isAlive() || unit.owner === this.owner) continue;
+            const pos = unit.node.position;
+            const distance = (pos.x - center.x) ** 2 + (pos.y - center.y) ** 2;
+            if (distance <= nearest) {
+                nearest = distance;
+                target = unit;
+            }
+        }
+        target?.takeDamage(this.attack);
+    }
 
     protected update(deltaTime: number): void {
-        if (!this.round?.running || this.currentHp <= 0 || this.currentHp >= this.maxHp) return;
+        if (!this.round?.running || this.currentHp <= 0) return;
+        this.defend(deltaTime);
+        if (this.currentHp >= this.maxHp) return;
 
         this.damagedTimer += deltaTime;
         if (this.damagedTimer < this.regenDelay) return;
@@ -49,22 +85,6 @@ export class BaseActor extends BattleTargetActor {
     getSpawnPoint(index: number): Node | null {
         if (this.spawnPoints.length === 0) return null;
         return this.spawnPoints[index % this.spawnPoints.length];
-    }
-
-    getSpawnWorldPosition(index: number, jitter = 16): Vec3 {
-        const spawnPoint = this.getSpawnPoint(index);
-
-        if (spawnPoint) {
-            const world = spawnPoint.worldPosition.clone();
-            world.x += randomRange(-jitter, jitter);
-            world.y += randomRange(-jitter, jitter);
-            return world;
-        }
-
-        const fallback = this.node.worldPosition.clone();
-        fallback.x += randomRange(-48, 48);
-        fallback.y += randomRange(-48, 48);
-        return fallback;
     }
 
     getRallyWorldPosition(): Vec3 {

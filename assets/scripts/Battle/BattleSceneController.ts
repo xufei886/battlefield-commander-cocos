@@ -1,8 +1,9 @@
+import { battleReward, RESOURCE_CAP } from '../Core/BattleEconomy';
 import { UnitGrid } from './UnitGrid';
 import { BattleRound, BattleResult, RESULT_TITLE } from '../Core/BattleRound';
 import { _decorator, Button, Component, director, Enum, instantiate, Label, Node, Prefab, randomRange, Vec3 } from 'cc';
 import { BattleDifficulty, BuildingType, OwnerType, PLAYER_OWNER, UnitType } from '../Core/GameTypes';
-import { DIFFICULTY_AI_BONUS, battleReward, RESOURCE_CAP, DIFFICULTY_TIME_LIMIT, formatTime, getHeadquartersStats, getUnitProductionStats, UNIT_CONFIG } from '../Core/GameConfig';
+import { DIFFICULTY_AI_BONUS, DIFFICULTY_TIME_LIMIT, formatTime, getHeadquartersStats, getUnitProductionStats, UNIT_CONFIG } from '../Core/GameConfig';
 import { GameSaveStore } from '../Core/GameSaveStore';
 import { BattleRuntimeData } from '../Core/BattleRuntimeData';
 import { SettingsPanelController } from '../UI/SettingsPanelController';
@@ -95,6 +96,7 @@ export class BattleSceneController extends Component {
     private producers: ProducerRuntime[] = [];
     private readonly grid = new UnitGrid<UnitActor>();
     private nextProducer = 0;
+    private spawnSerial = 0;
     private readonly populations = new Map<string, number>();
     private allUnits: UnitActor[] = [];
     private selectedBase: BaseActor | null = null;
@@ -121,6 +123,7 @@ export class BattleSceneController extends Component {
         this.resultPanel?.hide();
 
         for (const actor of [...this.bases, ...this.resourcePoints]) actor.round = this.round;
+        for (const base of this.bases) base.bindDefense(this.grid, this.unitsRoot);
         this.round.start();
         this.applyPlayerHeadquartersStats();
         this.prepareProducers();
@@ -292,7 +295,7 @@ export class BattleSceneController extends Component {
 
         const statMultiplier = owner === PLAYER_OWNER ? 1 : DIFFICULTY_AI_BONUS[this.difficulty];
         const sourceId = base.actorId || base.node.uuid;
-        unit.initialize(owner, type, statMultiplier, sourceId, this.grid, this.round);
+        unit.initialize(owner, type, statMultiplier, sourceId, this.grid, this.round, this.spawnSerial++);
         const key = this.populationKey(sourceId, owner, type);
         this.populations.set(key, (this.populations.get(key) || 0) + 1);
         this.allUnits.push(unit);
@@ -350,7 +353,12 @@ export class BattleSceneController extends Component {
     }
 
     private issueAttackOrder(target: BattleTargetActor): void {
-        if (!this.awaitingTarget) return;
+        if (!this.round.running || !this.awaitingTarget) return;
+        this.pendingSquad = this.pendingSquad.filter(unit => unit.isAlive());
+        if (!this.pendingSquad.length) {
+            this.closeAttackPanel();
+            return;
+        }
 
         const friendlyBase = target.node.getComponent(BaseActor);
         if (friendlyBase && friendlyBase.owner === PLAYER_OWNER) {

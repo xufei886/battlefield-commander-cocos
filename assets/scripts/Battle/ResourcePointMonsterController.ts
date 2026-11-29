@@ -37,7 +37,7 @@ export class ResourcePointMonsterController extends Component {
             return;
         }
 
-        if (this.resourcePoint.owner === OwnerType.Neutral) {
+        if (this.resourcePoint.round?.running && this.resourcePoint.owner === OwnerType.Neutral) {
             this.spawnMonsters();
         }
     }
@@ -47,6 +47,7 @@ export class ResourcePointMonsterController extends Component {
     }
 
     applyDamageToMonster(amount: number, attackerOwner: OwnerType): boolean {
+        if (!this.resourcePoint?.round?.running) return false;
         const monster = this.monsters.find(item => item && item.isAlive());
 
         if (!monster) {

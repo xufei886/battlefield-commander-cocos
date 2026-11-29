@@ -1,5 +1,5 @@
 import { SceneLoader } from '../Core/SceneLoader';
-import { _decorator, Button, Component, director } from 'cc';
+import { _decorator, Button, Component } from 'cc';
 import { SettingsPanelController } from './SettingsPanelController';
 
 const { ccclass, property } = _decorator;

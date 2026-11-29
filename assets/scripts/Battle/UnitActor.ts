@@ -80,6 +80,8 @@ export class UnitActor extends Component {
 
     private target: BattleTargetActor | null = null;
     private moveDestination: Vec3 | null = null;
+    private idleFrame = 0;
+    private idleElapsed = 0;
     private attackTimer = 0;
     private alive = true;
 
@@ -150,12 +152,17 @@ export class UnitActor extends Component {
 
         // 没有目标时也轻微散开，解决出生点堆叠。
         if (this.enableSoftCollision && this.separateWhenIdle) {
-            this.resolveIdleSeparation(deltaTime);
+            this.idleElapsed += deltaTime;
+            this.idleFrame = (this.idleFrame + 1) % 3;
+            if (this.idleFrame === 0) {
+                this.resolveIdleSeparation(this.idleElapsed);
+                this.idleElapsed = 0;
+            }
         }
     }
 
     initialize(owner: OwnerType, type: UnitType, statMultiplier: number, sourceBaseId: string,
-               grid: UnitGrid<UnitActor>, round: BattleRound): void {
+               grid: UnitGrid<UnitActor>, round: BattleRound, spawnSerial: number): void {
         this.owner = owner;
         this.unitType = type;
         const cfg = UNIT_CONFIG[type];
@@ -171,6 +178,7 @@ export class UnitActor extends Component {
 
         this.sourceBaseId = sourceBaseId;
         this.grid = grid;
+        this.idleFrame = spawnSerial % 3;
         this.round = round;
         this.indexPosition();
         this.refreshView();
@@ -198,7 +206,7 @@ export class UnitActor extends Component {
     }
 
     isAlive(): boolean {
-        return this.alive && this.currentHp > 0 && this.node.isValid && this.node.activeInHierarchy;
+        return this.alive && this.currentHp > 0 && this.node?.isValid && this.node.activeInHierarchy;
     }
 
     takeDamage(amount: number): void {
