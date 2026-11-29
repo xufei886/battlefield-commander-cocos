@@ -6,8 +6,8 @@ from pathlib import Path
 
 ASSETS = Path(__file__).resolve().parents[1] / "assets"
 ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
-# These five SpriteFrames are referenced by the baseline and supplied externally
-# by Creator. Their content can only be checked during editor import.
+# Match the five sprite-frame subassets verified in cocos-engine tag 3.8.8.
+# See KNOWN_ISSUES.md for authoritative paths and the pinned upstream commit.
 ENGINE_FRAMES = {
     uuid + "@f9941" for uuid in (
         "20835ba4-6145-4fbc-a58a-051ce700aa3e", "544e49d6-3f05-4fa8-9a9e-091f98fc2ce8",
@@ -113,6 +113,13 @@ def check_file(path):
                 assert len(base["spawnPoints"]) == 4
                 for ref in base["spawnPoints"]:
                     assert typed(ref,"cc.Node")["_parent"] == base["node"]
+            typed(obj["cancelOrderButton"],"cc.Button")
+            typed(obj["retargetButton"],"cc.Button")
+            typed(obj["orderMarker"],"cc.Node")
+            if path.stem == "TutorialScene":
+                typed(obj["training"],"TrainingMission")
+                assert obj["initialAiSpawnEachType"] == 0
+                assert obj["initialPlayerSpawnEachType"] > 0
             assert len(obj["resourcePoints"]) == resources
             for ref in obj["resourcePoints"]:
                 point = typed(ref,"ResourcePointActor")
@@ -136,6 +143,7 @@ def check_file(path):
             assert path.stem == "TutorialScene"
             typed(obj["instruction"],"cc.Label")
             typed(obj["arrow"],"cc.Node")
+            typed(obj["guideRoot"],"cc.Node")
             assert len(obj["targets"]) == 10
             for target in obj["targets"]: typed(target,"cc.Node")
         elif t == "BattleMapHud":
@@ -154,6 +162,9 @@ def check_file(path):
         elif t == "TutorialGuide":
             for field, kind in [("hint","cc.Label"),("action","cc.Button"),("actionText","cc.Label")]:
                 typed(obj[field],kind)
+            if path.stem != "TutorialScene":
+                typed(obj["enterLesson"],"cc.Button")
+                typed(obj["cue"],"cc.Node")
             assert resolve(resolve(obj["actionText"])["node"])["_parent"] == resolve(obj["action"])["node"]
         elif t == "BattleWorldCameraController":
             assert obj["inputArea"] == obj["worldRoot"]

@@ -2,7 +2,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { cc, store } = require('./source-runtime.cjs');
 const { GameSaveStore: Save } = require('../assets/scripts/Core/GameSaveStore');
-const { battleReward } = require('../assets/scripts/Core/BattleEconomy');
+const { settlement } = require('../assets/scripts/Core/BattleEconomy');
 const { getGoldWorkshopStats, getUpgradeCost } = require('../assets/scripts/Core/GameConfig');
 const { UnitGrid } = require('../assets/scripts/Battle/UnitGrid');
 const { BaseActor } = require('../assets/scripts/Battle/BaseActor');
@@ -55,11 +55,11 @@ test('three difficulty tables, resource caps, factors, flooring and zero forfeit
         for (const [i,outcome] of ['Victory','Defeat','Timeout'].entries()) {
             const factor = [1,.35,.60][i];
             for (const resource of [-1,0,.45,3]) {
-                assert.equal(battleReward(d,outcome,resource),
+                assert.equal(settlement(d,outcome,resource,300,2000,2).total,
                     Math.floor(rewards[i]*(1+Math.min(caps[d],Math.max(0,resource))*factor)));
             }
         }
-        assert.equal(battleReward(d,'Forfeit',999),0);
+        assert.equal(settlement(d,'Forfeit',999,999,999,9).total,0);
     }
 });
 
@@ -85,7 +85,7 @@ test('old save accrues offline, preserves over-cap currency and collects fractio
     assert.equal(getUpgradeCost(4,2),800);
 });
 
-for (const [result,title,reward] of [['Victory','胜利',1200],['Defeat','失败',150],['Timeout','时间结束',450],['Forfeit','主动撤退',0]]) {
+for (const [result,title,reward] of [['Victory','胜利',1200],['Defeat','失败',0],['Timeout','时间结束',450],['Forfeit','主动撤退',0]]) {
     test(result + ' through battle callbacks, repeated settlement and frozen actors', () => {
         const c = battle(1);
         if (result === 'Victory') for (const b of c.bases.slice(1)) b.occupy(1);
@@ -112,7 +112,7 @@ for (const [result,title,reward] of [['Victory','胜利',1200],['Defeat','失败
         assert.equal(c.bases[1].currentHp,hp);
         assert.equal(c.resourcePoints[0].owner,owner);
         c.settingsPanel.endBattle();
-        c.resultPanel.show(result,reward);
+        c.resultPanel.show(result,{base:reward,bonus:0,total:reward,multiplier:0},c.round.stats);
         assert.equal(Save.getGold(),1200+reward);
         assert.equal(c.allUnits.length,count);
         c.onDestroy();
@@ -242,22 +242,43 @@ test('tutorial receives gameplay actions, persists, skips and reopens', () => {
     assert.match(shop.hint.string,/金币/);
     shop.onDisable();
     const c = battle(1);
-    const easy = guide('BattleScene_Easy');
-    c.selectionSlots = [{unitType:0,setAliveCount() {},getSelectedCount() { return 1; }}];
+    const { TrainingMission } = require('../assets/scripts/Battle/TrainingMission');
+    const { UnitSelectionSlotView } = require('../assets/scripts/Battle/UnitSelectionSlotView');
+    const mission = new TrainingMission();
+    c.training = mission;
+    mission.instruction = new Component();
+    mission.onEnable();
+    const slot = new UnitSelectionSlotView();
+    slot.unitType = 0;
+    c.selectionSlots = [slot];
+    Save.load().productionStorage = 2;
+    Save.collectProductionStorage();
+    const { UpgradeSceneController } = require('../assets/scripts/UI/UpgradeSceneController');
+    const shopController = new UpgradeSceneController();
+    shopController.tryUpgrade(0);
     c.onTargetTapped(c.bases[0]);
-    assert.match(easy.hint.string,/滑条/);
+    assert.equal(c.selectedBase,null);
+    director.emit(TUTORIAL_EVENT,'pan'); director.emit(TUTORIAL_EVENT,'zoom');
+    c.onTargetTapped(c.bases[0]);
     c.confirmAttackSelection();
-    assert.match(easy.hint.string,/中立/);
+    assert.equal(c.awaitingTarget,false);
+    slot.onSlide();
+    c.confirmAttackSelection();
+    c.onTargetTapped(c.bases[1]); // wrong target must leave the squad ready
+    assert.equal(c.awaitingTarget,true);
     c.onTargetTapped(c.resourcePoints[0]);
-    c.resourcePoints[0].occupy(1);
-    assert.match(easy.hint.string,/倍率/);
+    c.resourcePoints[0].takeDamage(999,1);
+    assert.match(mission.instruction.string,/敌军来袭/);
+    assert.ok(c.allUnits.some(u => u.owner !== 1 && u.target === c.bases[0]));
     c.onTargetTapped(c.bases[0]); c.confirmAttackSelection(); c.onTargetTapped(c.bases[0]);
-    assert.match(easy.hint.string,/回防指令/);
-    for (const b of c.bases.slice(1)) b.occupy(1);
-    assert.match(easy.hint.string,/金币已入账/);
+    c.onTargetTapped(c.bases[0]); c.confirmAttackSelection(); c.onTargetTapped(c.bases[1]);
+    const goldBefore = Save.getGold();
+    for (const base of c.bases.slice(1)) base.takeDamage(9999,1);
+    assert.equal(Save.getGold(),goldBefore+200);
     Save.data = null;
     assert.equal(Save.load().tutorial.status,'complete');
-    easy.onDisable();
+    assert.equal(Save.load().trainingPaid,true);
+    mission.onDisable();
     assert.equal(director.handlers.filter(h => h.type === TUTORIAL_EVENT).length,0);
 });
 
@@ -348,4 +369,144 @@ test('AudioRoot deduplicates scene instances and retains active music owner', ()
     assert.equal(roots.length,1);
     owner.onDestroy();
     assert.equal(GameAudioManager.instance,null);
+});
+
+test('player and AI attack clocks survive repeated orders, target switches and rally', () => {
+    const c = battle();
+    for (const owner of [1,2]) {
+        const u = c.spawnUnit(c.bases[owner-1],owner,0);
+        u.autoAttackUnitsInRange = false;
+        const targets = [new BaseActor(),new BaseActor()];
+        for (const target of targets) {
+            target.owner = 0; target.round = c.round;
+            target.node.setPosition(u.node.position);
+        }
+        const hp = targets[0].currentHp;
+        u.setTarget(targets[0]); u.update(0);
+        assert.equal(targets[0].currentHp,hp-u.attack);
+        for (let i=0;i<8;i++) {
+            u.setTarget(targets[i%2]); u.update(0);
+        }
+        u.setMoveDestination(u.node.worldPosition);
+        u.setTarget(targets[1]); u.update(u.attackInterval-.01);
+        assert.equal(targets[1].currentHp,hp);
+        u.update(.011); assert.equal(targets[1].currentHp,hp-u.attack);
+    }
+});
+
+test('loss payout limits quick defeats even at maximum contribution; waiting earns at most 10% base', () => {
+    for (const [difficulty,base] of [150,300,500].entries()) {
+        const calc = (seconds,damage,captures) => settlement(difficulty,'Defeat',0,seconds,damage,captures).base;
+        assert.equal(calc(0,99999,99),0);
+        assert.equal(calc(12,99999,99),Math.floor(.04*base));
+        assert.equal(calc(900,0,0),Math.floor(.10*base));
+        assert.ok(calc(300,500,1)>calc(300,0,0));
+        assert.equal(calc(300,2000,2),base);
+    }
+    const c = battle(1);
+    const enemy = c.allUnits.find(u => u.owner===2);
+    enemy.takeDamage(enemy.currentHp+99,1);
+    assert.equal(c.round.stats.damage,100);
+    c.resourcePoints[0].takeDamage(1000,1);
+    c.resourcePoints[0].occupy(2); c.resourcePoints[0].occupy(1);
+    assert.equal(c.round.stats.resources.size,1);
+    assert.equal(c.round.stats.damage,700);
+});
+
+test('old tutorial migration, interruption, forfeit and replay never fabricate progress or gold', () => {
+    const { newTutorial } = require('../assets/scripts/Core/TutorialProgress');
+    const { TrainingMission } = require('../assets/scripts/Battle/TrainingMission');
+    store.set(key,JSON.stringify({gold:56,tutorial:{status:'complete',seen:{result:true}}}));
+    assert.equal(Save.load().tutorial.status,'skipped');
+    Save.load().tutorial = newTutorial(); Save.save();
+    assert.equal(Save.finishTraining(new TrainingMission().lesson,200),false);
+    Save.load().tutorial.collected = true; Save.load().tutorial.upgraded = true;
+    const c = battle();
+    c.training = new TrainingMission();
+    for (const step of ['pan','zoom','panel','slide','dispatch','resourceOrder','capture','rally','enemyOrder']) c.training.lesson.accept(step);
+    c.settingsPanel.endBattle();
+    assert.equal(Save.load().tutorial.status,'active');
+    assert.equal(Save.getGold(),56);
+    assert.equal(new TrainingMission().lesson.next,'pan');
+    assert.equal(Save.finishTraining(c.training.lesson,200),false);
+    c.training.lesson.accept('victory');
+    assert.equal(Save.finishTraining(c.training.lesson,200),true);
+    Save.data = null;
+    Save.load().tutorial = {...newTutorial(), collected:true,upgraded:true};
+    assert.equal(Save.finishTraining(c.training.lesson,200),false);
+    assert.equal(Save.getGold(),256);
+});
+
+test('eliminated AI units release slots after 30 seconds, recapture cancels disbandment', () => {
+    const c = battle(1);
+    const fort = c.bases[1];
+    fort.occupy(1); c.update(29);
+    assert.ok(c.allUnits.some(u => u.owner===2));
+    fort.occupy(2); c.update(2);
+    assert.ok(c.allUnits.some(u => u.owner===2));
+    fort.occupy(3); c.update(30);
+    assert.ok(!c.allUnits.some(u => u.owner===2));
+    assert.ok(c.allUnits.length<=500);
+});
+
+test('zero selection stays editable, cancel discards pending command, retarget reuses only survivors', () => {
+    const c = battle(1); let count = 0;
+    c.attackPanelRoot = new Node();
+    c.selectionSlots = [{unitType:0,setAliveCount(){},getSelectedCount(){return count;}}];
+    c.onTargetTapped(c.bases[0]); c.confirmAttackSelection();
+    assert.equal(c.awaitingTarget,false); assert.equal(c.attackPanelRoot.active,true);
+    count=1; c.confirmAttackSelection(); c.closeAttackPanel();
+    assert.equal(c.pendingSquad.length,0);
+    c.onTargetTapped(c.bases[0]); c.confirmAttackSelection(); c.onTargetTapped(c.bases[1]);
+    const chosen=c.lastSquad[0]; c.retarget(); c.onTargetTapped(c.bases[2]);
+    assert.equal(chosen.target,c.bases[2]);
+    chosen.takeDamage(9999); c.retarget();
+    assert.equal(c.awaitingTarget,false);
+});
+
+test('minimap converts chart clicks to camera coordinates and prioritizes a threatened friendly base', () => {
+    const { BattleMapHud } = require('../assets/scripts/Battle/BattleMapHud');
+    const { BattleWorldCameraController } = require('../assets/scripts/Battle/BattleWorldCameraController');
+    const hud = new BattleMapHud(), rig = new BattleWorldCameraController();
+    hud.cameraRig = rig; rig.worldRoot = new Node(); rig.worldRoot.scale = {x:1};
+    rig.mapWidth=2000; rig.mapHeight=1500; rig.viewportWidth=750; rig.viewportHeight=1334;
+    const rects=[];
+    const transform={width:200,height:150,convertToNodeSpaceAR:v => v};
+    hud.chart={node:{getComponent:() => transform}, clear(){},fill(){},stroke(){},rect(...r){rects.push(r);}};
+    cc.Color=class { static WHITE='white'; };
+    hud.navigate({getUILocation:() => ({x:40,y:10})});
+    assert.equal(rig.worldRoot.position.x,-400);
+    assert.equal(rig.worldRoot.position.y,-83);
+    assert.deepEqual(rects[0],[-100,-75,200,150]);
+    assert.equal(rects[1][2],75);
+    const fort=new BaseActor(); fort.owner=1;
+    hud.bases=[fort]; hud.alert=new Button();
+    hud.warn(fort); hud.refresh(.2); assert.equal(hud.alert.node.active,true);
+    fort.owner=2; hud.refresh(.2); assert.equal(hud.alert.node.active,false);
+});
+
+test('settings restore music, effects, mute and quality; returning to upgrade preserves the playing track', () => {
+    const { SettingsOptions }=require('../assets/scripts/UI/SettingsOptions');
+    const { GameAudioManager }=require('../assets/scripts/Core/GameAudioManager');
+    const { DisplayPrefs }=require('../assets/scripts/Core/DisplayPrefs');
+    director.addPersistRootNode=()=>{};
+    const audio=new GameAudioManager();
+    audio.musicSource={playing:false,plays:0,play(){this.playing=true;this.plays++;},stop(){this.playing=false;},pause(){this.playing=false;}};
+    audio.mainMenuBgm={}; audio.battleBgm={}; audio.onLoad();
+    const settings=new SettingsOptions();
+    settings.music=new Component();settings.effects=new Component();settings.mute=new Button();settings.quality=new Button();
+    settings.onEnable();
+    settings.music.progress=.28;settings.music.node.emit('slide');
+    settings.effects.progress=.43;settings.effects.node.emit('slide');
+    settings.mute.node.emit('click');
+    assert.equal(store.get('bc_audio_muted'),'1');
+    assert.equal(store.get('bc_music_volume'),'0.28');
+    assert.equal(store.get('bc_sfx_volume'),'0.43');
+    settings.quality.node.emit('click');assert.equal(store.get('bc_simple_effects'),'1');
+    settings.mute.node.emit('click');audio.playMainMenuMusic();audio.playUpgradeMusic();
+    assert.equal(audio.musicSource.plays,1);
+    audio.playBattleMusic();audio.playMainMenuMusic();assert.equal(audio.musicSource.plays,3);
+    settings.onDisable();assert.equal(settings.music.node.handlers.length,0);
+    DisplayPrefs.reduced=undefined;assert.equal(DisplayPrefs.simple,true);
+    audio.onDestroy();
 });

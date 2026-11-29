@@ -1,29 +1,23 @@
-// Scenario durations below are balance assumptions; timeout uses the game clock.
-// Asset data limits the attainable bonus for each map.
+// Income scenarios. Only timeout duration comes from the actual game clock.
 require('./source-runtime.cjs');
 const { readFileSync } = require('node:fs');
 const { join } = require('node:path');
-const { battleReward, RESOURCE_CAP } = require('../assets/scripts/Core/BattleEconomy');
+const { settlement } = require('../assets/scripts/Core/BattleEconomy');
 const { RESOURCE_MULTIPLIER, DIFFICULTY_TIME_LIMIT } = require('../assets/scripts/Core/GameConfig');
 
-const rate = (reward, minutes) => (reward/minutes).toFixed(1);
 for (const [d, map] of ['Easy','Medium','Hard'].entries()) {
     const scene = JSON.parse(readFileSync(join(__dirname,'../assets/Scene/BattleScene_' + map + '.scene')));
-    const points = scene.filter(x => 'resourceType' in x);
-    const holdings = points.reduce((sum,p) => sum + (p.multiplierOverride || RESOURCE_MULTIPLIER[p.resourceType]),0);
-    const limit = DIFFICULTY_TIME_LIMIT[d]/60;
-    const winMinutes = limit/2;
-    const defeatMinutes = limit/4;
-    const win = battleReward(d,'Victory',0);
-    const lowDefeat = battleReward(d,'Defeat',0);
-    const highDefeat = battleReward(d,'Defeat',holdings);
-    const breakevenSeconds = 60*highDefeat/(win/winMinutes);
-    console.log(map, {
-        effectiveMaxBonus:Math.min(holdings,RESOURCE_CAP[d]),
-        victoryGoldPerMinuteAtHalfLimit:rate(win,winMinutes),
-        defeatGoldPerMinuteAtQuarterLimit:[rate(lowDefeat,defeatMinutes),rate(highDefeat,defeatMinutes)],
-        timeoutGoldPerMinute:[rate(battleReward(d,'Timeout',0),limit),rate(battleReward(d,'Timeout',holdings),limit)],
-        maxBonusDefeatBreakevenSeconds:breakevenSeconds.toFixed(1),
-        repeatForfeit100:Array.from({length:100},() => battleReward(d,'Forfeit',holdings)).reduce((a,b) => a+b,0),
-    });
+    const maxHolding = scene.filter(x => 'resourceType' in x)
+        .reduce((sum,p) => sum + (p.multiplierOverride || RESOURCE_MULTIPLIER[p.resourceType]),0);
+    const limit = DIFFICULTY_TIME_LIMIT[d];
+    const cases = [
+        ['rush loss','Defeat',12,0,0,0], ['idle loss','Defeat',300,0,0,0],
+        ['active loss','Defeat',180,800,1,.15], ['upper-bound loss','Defeat',300,2000,2,maxHolding],
+        ['victory','Victory',limit/2,0,0,0], ['timeout','Timeout',limit,0,0,maxHolding],
+        ['withdraw','Forfeit',12,2000,2,maxHolding],
+    ];
+    for (const [name,result,seconds,damage,captures,holding] of cases) {
+        const reward = settlement(d,result,holding,seconds,damage,captures);
+        console.log(map,name,seconds+'s',reward.total+' gold',(60*reward.total/seconds).toFixed(1)+' gold/min');
+    }
 }

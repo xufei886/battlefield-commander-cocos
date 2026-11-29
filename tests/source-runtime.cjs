@@ -53,6 +53,7 @@ class Node extends Signals {
     inverseTransformPoint(out, pos) {
         return Vec3.subtract(out, pos, this.worldPosition).multiplyScalar(1 / this.worldScale);
     }
+    setScale(x) { this.scale = x; }
     setPosition(x,y,z) { this.position = x instanceof Vec3 ? x.clone() : new Vec3(x,y,z); }
     getComponent(Type) { return this.component instanceof Type ? this.component : null; }
     destroy() { this.isValid = false; }
@@ -68,6 +69,8 @@ const store = new Map();
 const director = new Signals();
 const cc = {
     _decorator: { ccclass: () => t => t, property: (...args) => args.length === 1 ? () => {} : undefined },
+    Tween: { stopAllByTarget() {} },
+    tween: () => ({ to() { return this; }, call(fn) { this.done = fn; return this; }, start() { this.done?.(); } }),
     Enum: x => x, ccenum: x => x, director, Vec3, Node, Component, Button,
     Label: Component, Prefab: class {}, Slider: Component, AudioSource: Component, AudioClip: class {},
     sys: { localStorage: { getItem: k => store.get(k) ?? null, setItem: (k,v) => store.set(k,v) } },
