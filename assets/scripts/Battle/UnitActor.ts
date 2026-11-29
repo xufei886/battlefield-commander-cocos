@@ -1,3 +1,5 @@
+import { UnitGrid } from './UnitGrid';
+import { BattleRound } from '../Core/BattleRound';
 import { _decorator, Component, director, Enum, Label, Node, Vec3 } from 'cc';
 import { OwnerType, UnitType } from '../Core/GameTypes';
 import { UNIT_CONFIG } from '../Core/GameConfig';
@@ -11,11 +13,13 @@ const tempMoveDir = new Vec3();
 const tempSeparation = new Vec3();
 const tempNextPos = new Vec3();
 const tempDelta = new Vec3();
+const maxCollisionRadius = Math.max(...Object.values(UNIT_CONFIG).map(config => config.radius));
 
 @ccclass('UnitActor')
 export class UnitActor extends Component {
-    /** 全场存活单位注册表。用于软体积碰撞和自动索敌，不需要在 Inspector 绑定。 */
-    private static activeUnits: UnitActor[] = [];
+    sourceBaseId = '';
+    private grid: UnitGrid<UnitActor> | null = null;
+    private round: BattleRound | null = null;
 
     @property({ type: Enum(UnitType) })
     unitType: UnitType = UnitType.Infantry;
@@ -85,9 +89,7 @@ export class UnitActor extends Component {
     }
 
     protected onEnable(): void {
-        if (!UnitActor.activeUnits.includes(this)) {
-            UnitActor.activeUnits.push(this);
-        }
+        this.indexPosition();
     }
 
     protected onDisable(): void {
@@ -99,7 +101,7 @@ export class UnitActor extends Component {
     }
 
     protected update(deltaTime: number): void {
-        if (!this.alive) return;
+        if (!this.alive || !this.round?.running) return;
 
         this.attackTimer += deltaTime;
 
@@ -118,9 +120,9 @@ export class UnitActor extends Component {
             if (!this.target.isAlive() || !this.target.canBeTargetedBy(this.owner)) {
                 this.clearTarget();
             } else {
-                const myWorld = this.node.worldPosition;
-                const targetWorld = this.target.getAttackWorldPosition();
-                const distance = Vec3.distance(myWorld, targetWorld);
+                const position = this.node.position;
+                const targetPosition = this.node.parent!.inverseTransformPoint(new Vec3(), this.target.getAttackWorldPosition());
+                const distance = Vec3.distance(position, targetPosition);
 
                 // 到达攻击范围内：停下攻击目标，不再移动。
                 if (distance <= this.attackRange) {
@@ -128,14 +130,14 @@ export class UnitActor extends Component {
                     return;
                 }
 
-                this.moveToward(targetWorld, deltaTime);
+                this.moveToward(targetPosition, deltaTime);
                 return;
             }
         }
 
         // 没有攻击目标，但有回防/集结目的地：继续移动到该点。
         if (this.moveDestination) {
-            const distance = Vec3.distance(this.node.worldPosition, this.moveDestination);
+            const distance = Vec3.distance(this.node.position, this.moveDestination);
             const arriveDistance = Math.max(18, this.collisionRadius * 2.0);
             if (distance <= arriveDistance) {
                 this.moveDestination = null;
@@ -152,7 +154,8 @@ export class UnitActor extends Component {
         }
     }
 
-    initialize(owner: OwnerType, type: UnitType, statMultiplier = 1): void {
+    initialize(owner: OwnerType, type: UnitType, statMultiplier: number, sourceBaseId: string,
+               grid: UnitGrid<UnitActor>, round: BattleRound): void {
         this.owner = owner;
         this.unitType = type;
         const cfg = UNIT_CONFIG[type];
@@ -166,10 +169,10 @@ export class UnitActor extends Component {
         this.alive = true;
         this.attackTimer = this.attackInterval;
 
-        if (!UnitActor.activeUnits.includes(this)) {
-            UnitActor.activeUnits.push(this);
-        }
-
+        this.sourceBaseId = sourceBaseId;
+        this.grid = grid;
+        this.round = round;
+        this.indexPosition();
         this.refreshView();
     }
 
@@ -185,7 +188,7 @@ export class UnitActor extends Component {
     /** 移动到指定世界坐标，用于回防/集结到己方基地。 */
     setMoveDestination(worldPosition: Vec3 | null): void {
         this.target = null;
-        this.moveDestination = worldPosition ? worldPosition.clone() : null;
+        this.moveDestination = worldPosition ? this.node.parent!.inverseTransformPoint(new Vec3(), worldPosition) : null;
         if (this.selectionRing) this.selectionRing.active = !!this.moveDestination;
     }
 
@@ -199,7 +202,7 @@ export class UnitActor extends Component {
     }
 
     takeDamage(amount: number): void {
-        if (!this.alive) return;
+        if (!this.alive || !this.round?.running) return;
         this.currentHp = Math.max(0, this.currentHp - Math.max(0, amount));
         if (this.currentHp <= 0) {
             this.die();
@@ -209,7 +212,7 @@ export class UnitActor extends Component {
     }
 
     private die(): void {
-        if (!this.alive) return;
+        if (!this.alive || !this.round?.running) return;
 
         this.alive = false;
         this.unregisterActiveUnit();
@@ -219,10 +222,12 @@ export class UnitActor extends Component {
     }
 
     private unregisterActiveUnit(): void {
-        const index = UnitActor.activeUnits.indexOf(this);
-        if (index >= 0) {
-            UnitActor.activeUnits.splice(index, 1);
-        }
+        this.grid?.remove(this);
+    }
+
+    private indexPosition(): void {
+        const pos = this.node.position;
+        this.grid?.update(this, pos.x, pos.y);
     }
 
     private attackUnitAndStop(enemy: UnitActor): void {
@@ -245,10 +250,10 @@ export class UnitActor extends Component {
         }
     }
 
-    private moveToward(targetWorld: Vec3, deltaTime: number): void {
-        const myWorld = this.node.worldPosition;
+    private moveToward(targetPosition: Vec3, deltaTime: number): void {
+        const position = this.node.position;
 
-        Vec3.subtract(tempMoveDir, targetWorld, myWorld);
+        Vec3.subtract(tempMoveDir, targetPosition, position);
         tempMoveDir.z = 0;
         if (tempMoveDir.lengthSqr() <= 0.01) return;
         tempMoveDir.normalize();
@@ -264,8 +269,9 @@ export class UnitActor extends Component {
         }
 
         Vec3.multiplyScalar(tempNextPos, tempMoveDir, this.moveSpeed * deltaTime);
-        tempNextPos.add(myWorld);
-        this.node.setWorldPosition(tempNextPos);
+        tempNextPos.add(position);
+        this.node.setPosition(tempNextPos);
+        this.indexPosition();
     }
 
     private resolveIdleSeparation(deltaTime: number): void {
@@ -273,24 +279,26 @@ export class UnitActor extends Component {
         if (tempSeparation.lengthSqr() <= 0.0001) return;
 
         tempSeparation.normalize();
-        const myWorld = this.node.worldPosition;
+        const position = this.node.position;
         const pushDistance = this.moveSpeed * 0.35 * this.avoidanceStrength * deltaTime;
         tempSeparation.multiplyScalar(pushDistance);
-        tempSeparation.add(myWorld);
-        this.node.setWorldPosition(tempSeparation);
+        tempSeparation.add(position);
+        this.node.setPosition(tempSeparation);
+        this.indexPosition();
     }
 
     private calculateSeparationVector(out: Vec3): Vec3 {
         out.set(0, 0, 0);
 
-        const myWorld = this.node.worldPosition;
-        const activeUnits = UnitActor.activeUnits;
+        const position = this.node.position;
+        const radius = Math.max(1, (this.collisionRadius + maxCollisionRadius) * this.avoidanceRadiusMultiplier);
+        const activeUnits = this.grid!.near(position.x, position.y, radius);
 
         for (const other of activeUnits) {
             if (other === this || !other.isAlive()) continue;
 
-            const otherWorld = other.node.worldPosition;
-            Vec3.subtract(tempDelta, myWorld, otherWorld);
+            const otherPosition = other.node.position;
+            Vec3.subtract(tempDelta, position, otherPosition);
             tempDelta.z = 0;
 
             let distSq = tempDelta.lengthSqr();
@@ -319,17 +327,18 @@ export class UnitActor extends Component {
         let best: UnitActor | null = null;
         let bestDistSq = Number.POSITIVE_INFINITY;
 
-        const myWorld = this.node.worldPosition;
-        const activeUnits = UnitActor.activeUnits;
+        const position = this.node.position;
+        const radius = Math.max(1, this.attackRange * this.autoAttackRangeMultiplier + maxCollisionRadius);
+        const activeUnits = this.grid!.near(position.x, position.y, radius);
 
         for (const other of activeUnits) {
             if (other === this || !other.isAlive()) continue;
             if (!this.isHostileUnit(other)) continue;
 
             const effectiveRange = Math.max(1, this.attackRange * this.autoAttackRangeMultiplier + other.collisionRadius);
-            const otherWorld = other.node.worldPosition;
-            const dx = otherWorld.x - myWorld.x;
-            const dy = otherWorld.y - myWorld.y;
+            const otherPosition = other.node.position;
+            const dx = otherPosition.x - position.x;
+            const dy = otherPosition.y - position.y;
             const distSq = dx * dx + dy * dy;
 
             if (distSq <= effectiveRange * effectiveRange && distSq < bestDistSq) {

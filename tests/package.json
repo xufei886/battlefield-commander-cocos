@@ -1,0 +1,12 @@
+{
+  "name": "battlefield-source-checks",
+  "private": true,
+  "scripts": {
+    "test": "node --test *.test.cjs",
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "devDependencies": {
+    "@cocos/creator-types": "3.8.8",
+    "typescript": "5.8.3"
+  }
+}

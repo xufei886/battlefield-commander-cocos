@@ -20,14 +20,14 @@ export class UnitSelectionSlotView extends Component {
 
     protected onLoad(): void {
         if (this.slider) {
-            this.slider.node.on(Slider.EventType.SLIDE, this.refreshCountLabel, this);
+            this.slider.node.on('slide', this.refreshCountLabel, this);
         }
         if (this.titleLabel) this.titleLabel.string = unitTypeName(this.unitType);
     }
 
     protected onDestroy(): void {
         if (this.slider?.node?.isValid) {
-            this.slider.node.off(Slider.EventType.SLIDE, this.refreshCountLabel, this);
+            this.slider.node.off('slide', this.refreshCountLabel, this);
         }
     }
 

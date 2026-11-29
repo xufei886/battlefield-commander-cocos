@@ -1,0 +1,11 @@
+{
+  "compilerOptions": {
+    "target": "ES2019",
+    "module": "ESNext",
+    "moduleResolution": "node",
+    "experimentalDecorators": true,
+    "noEmit": true,
+    "skipLibCheck": true
+  },
+  "include": ["../assets/scripts/**/*.ts", "node_modules/@cocos/creator-types/engine.d.ts"]
+}

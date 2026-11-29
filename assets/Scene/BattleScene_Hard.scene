@@ -1161,7 +1161,7 @@
     },
     "_enabled": true,
     "__prefab": null,
-    "actorId": "",
+    "actorId": "AIBase_01",
     "owner": 2,
     "maxHp": 600,
     "currentHp": 600,
@@ -1595,7 +1595,7 @@
     },
     "_enabled": true,
     "__prefab": null,
-    "actorId": "",
+    "actorId": "AIBase_02",
     "owner": 3,
     "maxHp": 600,
     "currentHp": 600,
@@ -2029,7 +2029,7 @@
     },
     "_enabled": true,
     "__prefab": null,
-    "actorId": "",
+    "actorId": "AIBase_03",
     "owner": 4,
     "maxHp": 600,
     "currentHp": 600,
@@ -2463,7 +2463,7 @@
     },
     "_enabled": true,
     "__prefab": null,
-    "actorId": "",
+    "actorId": "AIBase_04",
     "owner": 5,
     "maxHp": 600,
     "currentHp": 600,
@@ -2897,7 +2897,7 @@
     },
     "_enabled": true,
     "__prefab": null,
-    "actorId": "",
+    "actorId": "AIBase_05",
     "owner": 6,
     "maxHp": 600,
     "currentHp": 600,
@@ -3331,7 +3331,7 @@
     },
     "_enabled": true,
     "__prefab": null,
-    "actorId": "",
+    "actorId": "AIBase_06",
     "owner": 7,
     "maxHp": 600,
     "currentHp": 600,
@@ -3765,7 +3765,7 @@
     },
     "_enabled": true,
     "__prefab": null,
-    "actorId": "",
+    "actorId": "AIBase_07",
     "owner": 8,
     "maxHp": 600,
     "currentHp": 600,
@@ -4421,7 +4421,7 @@
     },
     "_enabled": true,
     "__prefab": null,
-    "actorId": "",
+    "actorId": "PlayerBase",
     "owner": 1,
     "maxHp": 800,
     "currentHp": 600,
@@ -7925,8 +7925,8 @@
     "__prefab": null,
     "_contentSize": {
       "__type__": "cc.Size",
-      "width": 100,
-      "height": 100
+      "width": 7500,
+      "height": 3500
     },
     "_anchorPoint": {
       "__type__": "cc.Vec2",
@@ -13118,7 +13118,7 @@
       "__id__": 5
     },
     "inputArea": {
-      "__id__": 6
+      "__id__": 5
     },
     "mapContent": {
       "__id__": 6

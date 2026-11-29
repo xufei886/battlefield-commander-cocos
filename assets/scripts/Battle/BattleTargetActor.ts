@@ -1,4 +1,4 @@
-import { _decorator, Component, director, Enum, Label, Node, Vec3 } from 'cc';
+import { _decorator, Component, director, Enum, EventTouch, Label, Node, Vec2, Vec3 } from 'cc';
 import { OwnerType } from '../Core/GameTypes';
 import { BattleEvents } from './BattleEvents';
 import { OwnerVisualBinding } from './OwnerVisualBinding';
@@ -41,13 +41,20 @@ export class BattleTargetActor extends Component {
     @property([OwnerVisualBinding])
     ownerVisuals: OwnerVisualBinding[] = [];
 
+    private dragged = false;
+
     protected onLoad(): void {
+        this.node.on(Node.EventType.TOUCH_START, this.onTouchStart, this);
+        this.node.on(Node.EventType.TOUCH_MOVE, this.onTouchMove, this);
         this.node.on(Node.EventType.TOUCH_END, this.onTapped, this);
         if (this.currentHp <= 0) this.currentHp = this.maxHp;
         this.refreshView();
     }
 
     protected onDestroy(): void {
+        if (!this.node?.isValid) return;
+        this.node.off(Node.EventType.TOUCH_START, this.onTouchStart, this);
+        this.node.off(Node.EventType.TOUCH_MOVE, this.onTouchMove, this);
         this.node.off(Node.EventType.TOUCH_END, this.onTapped, this);
     }
 
@@ -110,7 +117,17 @@ export class BattleTargetActor extends Component {
         }
     }
 
+    private onTouchStart(event: EventTouch): void {
+        this.dragged = event.getAllTouches().length > 1;
+    }
+
+    private onTouchMove(event: EventTouch): void {
+        this.dragged ||= event.getAllTouches().length > 1 ||
+            Vec2.distance(event.getUILocation(), event.getUIStartLocation()) > 12;
+    }
+
     private onTapped(): void {
+        if (this.dragged || !this.round?.running) return;
         director.emit(BattleEvents.TargetTapped, this);
     }
 }

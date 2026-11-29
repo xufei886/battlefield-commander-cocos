@@ -80,7 +80,7 @@ export class BattleWorldCameraController extends Component {
         if (!this.worldRoot || !this.worldRoot.isValid) return;
 
         this.refreshSizes();
-        const touches = event.getTouches();
+        const touches = event.getAllTouches();
 
         if (touches.length >= 2) {
             this.handlePinchZoom(touches[0].getUILocation(), touches[1].getUILocation());

@@ -1,3 +1,4 @@
+import { UnitGrid } from './UnitGrid';
 import { BattleRound, BattleResult, RESULT_TITLE } from '../Core/BattleRound';
 import { _decorator, Button, Component, director, Enum, instantiate, Label, Node, Prefab, randomRange, Vec3 } from 'cc';
 import { BattleDifficulty, BuildingType, OwnerType, PLAYER_OWNER, UnitType } from '../Core/GameTypes';
@@ -17,9 +18,14 @@ import { BattleResultPanelController } from './BattleResultPanelController';
 const { ccclass, property } = _decorator;
 
 interface ProducerRuntime {
-    owner: OwnerType;
     base: BaseActor;
-    timers: Record<number, number>;
+    type: UnitType;
+    originalOwner: OwnerType;
+    owner: OwnerType;
+    elapsed: number;
+    cap: number;
+    interval: number;
+    batch: number;
 }
 
 @ccclass('BattleSceneController')
@@ -85,6 +91,9 @@ export class BattleSceneController extends Component {
     private elapsed = 0;
     private readonly round = new BattleRound();
     private producers: ProducerRuntime[] = [];
+    private readonly grid = new UnitGrid<UnitActor>();
+    private nextProducer = 0;
+    private readonly populations = new Map<string, number>();
     private allUnits: UnitActor[] = [];
     private selectedBase: BaseActor | null = null;
     private pendingSquad: UnitActor[] = [];
@@ -119,6 +128,7 @@ export class BattleSceneController extends Component {
 
     protected onDestroy(): void {
         this.round.exit();
+        this.settingsPanel?.setBattleMode(false);
         this.safeOff(this.settingsButton, this.openSettings);
         this.safeOff(this.confirmAttackButton, this.confirmAttackSelection);
         this.safeOff(this.cancelAttackButton, this.closeAttackPanel);
@@ -136,7 +146,7 @@ export class BattleSceneController extends Component {
 
         this.runProduction(deltaTime);
         this.runAi(deltaTime);
-        this.refreshHud();
+        if (Math.ceil(this.elapsed) !== Math.ceil(this.elapsed - deltaTime)) this.refreshHud();
     }
 
     private safeOn(button: Button | null, handler: () => void): void {
@@ -165,18 +175,29 @@ export class BattleSceneController extends Component {
     private prepareProducers(): void {
         this.producers = [];
         for (const base of this.bases) {
-            if (!base || base.owner === OwnerType.Neutral) continue;
-            this.producers.push({
-                owner: base.owner,
-                base,
-                timers: {
-                    [UnitType.Infantry]: 0,
-                    [UnitType.Archer]: 0,
-                    [UnitType.Heavy]: 0,
-                    [UnitType.Cavalry]: 0,
-                },
-            });
+            if (!base) continue;
+            for (const type of [UnitType.Infantry, UnitType.Archer, UnitType.Heavy, UnitType.Cavalry]) {
+                const producer = { base, type, originalOwner: base.owner, owner: base.owner,
+                    elapsed: 0, interval: 0, cap: 0, batch: 0 };
+                this.configureProducer(producer);
+                this.producers.push(producer);
+            }
         }
+    }
+
+    private configureProducer(p: ProducerRuntime): void {
+        p.owner = p.base.owner;
+        p.elapsed = 0;
+        const player = p.owner === PLAYER_OWNER;
+        const stats = getUnitProductionStats(p.type, player ? this.getPlayerCampLevel(p.type) : 1);
+        const speed = player && p.originalOwner !== PLAYER_OWNER ? 0.6 : 1;
+        p.interval = stats.interval * (player ? 1 : this.getAiProductionSlowFactor(p.type)) / speed;
+        p.cap = stats.cap;
+        p.batch = stats.batch;
+    }
+
+    private populationKey(baseId: string, owner: OwnerType, type: UnitType): string {
+        return baseId + '/' + owner + '/' + type;
     }
 
     private spawnInitialUnits(): void {
@@ -192,32 +213,25 @@ export class BattleSceneController extends Component {
     }
 
     private runProduction(deltaTime: number): void {
-        if (this.allUnits.length >= this.maxUnitsSafetyLimit) return;
-
-        for (const producer of this.producers) {
-            if (!producer.base || !producer.base.isAlive()) continue;
-            if (producer.base.owner !== producer.owner) {
-                producer.owner = producer.base.owner;
-            }
-            if (producer.owner === OwnerType.Neutral) continue;
-
-            for (const type of [UnitType.Infantry, UnitType.Archer, UnitType.Heavy, UnitType.Cavalry]) {
-                const level = producer.owner === PLAYER_OWNER ? this.getPlayerCampLevel(type) : 1;
-                const stats = getUnitProductionStats(type, level);
-                const aiSlow = producer.owner === PLAYER_OWNER ? 1 : this.getAiProductionSlowFactor(type);
-                const interval = stats.interval * aiSlow;
-                const ownedCount = this.countUnits(producer.owner, type);
-                if (ownedCount >= stats.cap) continue;
-
-                producer.timers[type] += deltaTime;
-                if (producer.timers[type] >= interval) {
-                    producer.timers[type] = 0;
-                    const spawnCount = Math.min(stats.batch, stats.cap - ownedCount);
-                    for (let i = 0; i < spawnCount; i++) {
-                        this.spawnUnit(producer.base, producer.owner, type);
-                    }
-                }
-            }
+        // Keep one batch ready at saturation. Resume after the last served lane.
+        for (const p of this.producers) {
+            if (p.base.owner !== p.owner) this.configureProducer(p);
+            if (p.owner !== OwnerType.Neutral) p.elapsed = Math.min(p.interval, p.elapsed + deltaTime);
+        }
+        const start = this.nextProducer;
+        for (let offset = 0; offset < this.producers.length; offset++) {
+            const free = this.maxUnitsSafetyLimit - this.allUnits.length;
+            if (free <= 0) break;
+            const index = (start + offset) % this.producers.length;
+            const p = this.producers[index];
+            if (p.owner === OwnerType.Neutral || !p.base.isAlive() || p.elapsed < p.interval) continue;
+            const key = this.populationKey(p.base.actorId || p.base.node.uuid, p.owner, p.type);
+            const count = this.populations.get(key) || 0;
+            const batch = Math.min(p.batch, p.cap - count, free);
+            if (batch <= 0) continue;
+            p.elapsed = 0;
+            for (let i = 0; i < batch; i++) this.spawnUnit(p.base, p.owner, p.type);
+            this.nextProducer = (index + 1) % this.producers.length;
         }
     }
 
@@ -255,6 +269,7 @@ export class BattleSceneController extends Component {
     }
 
     private spawnUnit(base: BaseActor, owner: OwnerType, type: UnitType): UnitActor | null {
+        if (this.allUnits.length >= this.maxUnitsSafetyLimit) return null;
         const prefab = this.getUnitPrefab(type);
         if (!prefab || !this.unitsRoot) return null;
 
@@ -262,8 +277,9 @@ export class BattleSceneController extends Component {
         this.unitsRoot.addChild(unitNode);
 
         const spawnIndex = Math.floor(randomRange(0, Math.max(1, base.spawnPoints.length)));
-        const spawnWorld = base.getSpawnWorldPosition(spawnIndex, 16);
-        unitNode.setWorldPosition(spawnWorld);
+        const spawn = base.getSpawnPoint(spawnIndex) || base.node;
+        const pos = this.unitsRoot.inverseTransformPoint(new Vec3(), spawn.worldPosition);
+        unitNode.setPosition(pos.x + randomRange(-16, 16), pos.y + randomRange(-16, 16), pos.z);
 
         const unit = unitNode.getComponent(UnitActor);
         if (!unit) {
@@ -273,7 +289,10 @@ export class BattleSceneController extends Component {
         }
 
         const statMultiplier = owner === PLAYER_OWNER ? 1 : DIFFICULTY_AI_BONUS[this.difficulty];
-        unit.initialize(owner, type, statMultiplier);
+        const sourceId = base.actorId || base.node.uuid;
+        unit.initialize(owner, type, statMultiplier, sourceId, this.grid, this.round);
+        const key = this.populationKey(sourceId, owner, type);
+        this.populations.set(key, (this.populations.get(key) || 0) + 1);
         this.allUnits.push(unit);
         return unit;
     }
@@ -364,13 +383,21 @@ export class BattleSceneController extends Component {
 
     private onTargetOwnerChanged(target: BattleTargetActor): void {
         if (this.bases.includes(target as BaseActor)) {
-            this.prepareProducers();
+            for (const p of this.producers) {
+                if (p.base === target) this.configureProducer(p);
+            }
+            if (target === this.selectedBase && target.owner !== PLAYER_OWNER) this.closeAttackPanel();
+            this.checkEndConditions();
         }
         this.refreshHud();
     }
 
     private onUnitDead(unit: UnitActor): void {
-        this.allUnits = this.allUnits.filter(item => item !== unit && item.isAlive());
+        const index = this.allUnits.indexOf(unit);
+        if (index < 0) return;
+        this.allUnits.splice(index, 1);
+        const key = this.populationKey(unit.sourceBaseId, unit.owner, unit.unitType);
+        this.populations.set(key, Math.max(0, (this.populations.get(key) || 0) - 1));
         this.refreshHud();
     }
 
