@@ -1,6 +1,6 @@
 import { sys } from 'cc';
 import { BuildingType } from './GameTypes';
-import { getGoldWorkshopStats } from './GameConfig';
+import { accrueProduction, getGoldWorkshopStats } from './GameConfig';
 
 import { newTutorial, TutorialProgress } from './TutorialProgress';
 
@@ -113,7 +113,7 @@ export class GameSaveStore {
         const deltaSeconds = Math.max(0, (now - (save.lastProductionAtMs || now)) / 1000);
         const level = save.buildingLevels[String(BuildingType.GoldWorkshop)] || 1;
         const stats = getGoldWorkshopStats(level);
-        save.productionStorage = Math.max(save.productionStorage || 0, Math.min(stats.storageCap, (save.productionStorage || 0) + deltaSeconds * stats.goldPerSecond));
+        save.productionStorage = accrueProduction(save.productionStorage || 0, deltaSeconds, stats);
         save.lastProductionAtMs = Math.max(save.lastProductionAtMs || now, now);
     }
 

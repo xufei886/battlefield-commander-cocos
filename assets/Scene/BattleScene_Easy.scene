@@ -9128,7 +9128,7 @@
       "y": 0,
       "z": 0
     },
-    "_id": "5f4125e6835746fc98a0b5411b8d57cd"
+    "_id": "5fQSXmg1dG/JigtUEbjVfN"
   },
   {
     "__type__": "cc.UITransform",
@@ -9150,7 +9150,7 @@
       "x": 0.5,
       "y": 0.5
     },
-    "_id": "1fa9bd5c44144430abebf4f63d2c5ac1"
+    "_id": "1fqb1cRBREMKvr9PY9LFrB"
   },
   {
     "__type__": "cc.Node",
@@ -9198,7 +9198,7 @@
       "y": 0,
       "z": 0
     },
-    "_id": "a30155beff8c4771adb7a37b767225da"
+    "_id": "a3AVW+/4xHca23o3t2ciXa"
   },
   {
     "__type__": "cc.UITransform",
@@ -9220,7 +9220,7 @@
       "x": 0.5,
       "y": 0.5
     },
-    "_id": "7929b60f7cff47c68157dca898847edd"
+    "_id": "79KbYPfP9HxoFX3KiYhH7d"
   },
   {
     "__type__": "cc.Label",
@@ -9282,7 +9282,7 @@
       "y": 2
     },
     "_shadowBlur": 2,
-    "_id": "faac1c9b78ab4b699ac7d8a9b5c444cc"
+    "_id": "farBybeKtLaZrH2Km1xETM"
   },
   {
     "__type__": "cc.Node",
@@ -9334,7 +9334,7 @@
       "y": 0,
       "z": 0
     },
-    "_id": "c0894e6df1fc4644905e95b7bf4a246b"
+    "_id": "c0iU5t8fxGRJBelbe/SiRr"
   },
   {
     "__type__": "cc.UITransform",
@@ -9356,7 +9356,7 @@
       "x": 0.5,
       "y": 0.5
     },
-    "_id": "528805023bd3435590b0d530336e2e2a"
+    "_id": "52iAUCO9NDVZCw1TAzbi4q"
   },
   {
     "__type__": "cc.Button",
@@ -9420,7 +9420,7 @@
     "_target": {
       "__id__": 273
     },
-    "_id": "3d49263425b742b5a52e402b70dd11f9"
+    "_id": "3dSSY0JbdCtaUuQCtw3RH5"
   },
   {
     "__type__": "cc.Node",
@@ -9468,7 +9468,7 @@
       "y": 0,
       "z": 0
     },
-    "_id": "0e8bf4b59a4e4877b588361268c1ce47"
+    "_id": "0ei/S1mk5Id7WINhJowc5H"
   },
   {
     "__type__": "cc.UITransform",
@@ -9490,7 +9490,7 @@
       "x": 0.5,
       "y": 0.5
     },
-    "_id": "139f313f616e4e58b139961a759058f3"
+    "_id": "13nzE/YW5OWLE5lhp1kFjz"
   },
   {
     "__type__": "cc.Label",
@@ -9552,7 +9552,7 @@
       "y": 2
     },
     "_shadowBlur": 2,
-    "_id": "0e1c694f23c94af1aa2c0e31e1211757"
+    "_id": "0eHGlPI8lK8aosDjHhIRdX"
   },
   {
     "__type__": "f77f36Xi+ZMSYzFn7bxKpfQ",
@@ -9564,7 +9564,7 @@
     },
     "_enabled": true,
     "__prefab": null,
-    "_id": "8d57db436ef94436b568496ffb7758b3",
+    "_id": "8dV9tDbvlENrVoSW/7d1iz",
     "hint": {
       "__id__": 272
     },

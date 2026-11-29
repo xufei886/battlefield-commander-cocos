@@ -141,6 +141,12 @@ export function getGoldWorkshopStats(level: number): GoldWorkshopStats {
     };
 }
 
+/** Existing production saved above a new cap remains available for collection. */
+export function accrueProduction(stored: number, seconds: number, stats: GoldWorkshopStats): number {
+    if (stored >= stats.storageCap) return stored;
+    return Math.min(stats.storageCap, stored + Math.max(0, seconds) * stats.goldPerSecond);
+}
+
 export function getUpgradeCost(type: BuildingType, currentLevel: number): number {
     const baseCost = type === BuildingType.Headquarters ? 300 : 200;
     const raw = baseCost * Math.pow(2.4, Math.max(1, currentLevel) - 1);
