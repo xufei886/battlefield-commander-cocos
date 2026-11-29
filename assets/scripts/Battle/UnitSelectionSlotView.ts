@@ -26,7 +26,7 @@ export class UnitSelectionSlotView extends Component {
     }
 
     protected onDestroy(): void {
-        if (this.slider) {
+        if (this.slider?.node?.isValid) {
             this.slider.node.off(Slider.EventType.SLIDE, this.refreshCountLabel, this);
         }
     }

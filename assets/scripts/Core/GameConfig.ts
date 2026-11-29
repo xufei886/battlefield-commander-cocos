@@ -1,3 +1,4 @@
+import { BattleResult } from './BattleRound';
 import { BattleDifficulty, BuildingType, ResourceType, UnitType } from './GameTypes';
 
 export interface UnitBaseConfig {
@@ -102,11 +103,18 @@ export const DIFFICULTY_AI_BONUS: Record<BattleDifficulty, number> = {
     [BattleDifficulty.Hard]: 1.25,
 };
 
-export const DIFFICULTY_REWARD: Record<BattleDifficulty, { win: number; lose: number }> = {
-    [BattleDifficulty.Easy]: { win: 1500, lose: 500 },
-    [BattleDifficulty.Normal]: { win: 2500, lose: 800 },
-    [BattleDifficulty.Hard]: { win: 4000, lose: 1200 },
+export const RESOURCE_CAP = [0.8, 1.2, 1.8] as const;
+const REWARDS: Record<BattleResult, readonly number[]> = {
+    Victory: [1200, 2400, 4200], Defeat: [150, 300, 500],
+    Timeout: [450, 850, 1500], Forfeit: [0, 0, 0],
 };
+const RESULT_FACTOR = { Victory: 1, Defeat: 0.35, Timeout: 0.6, Forfeit: 0 };
+
+export function battleReward(difficulty: BattleDifficulty, result: BattleResult, resources: number): number {
+    if (result === BattleResult.Forfeit) return 0;
+    const bonus = Math.min(RESOURCE_CAP[difficulty], Math.max(0, resources));
+    return Math.floor(REWARDS[result][difficulty] * (1 + bonus * RESULT_FACTOR[result]));
+}
 
 export function getUnitProductionStats(type: UnitType, level: number): UnitProductionStats {
     const cfg = UNIT_CONFIG[type];
@@ -142,8 +150,8 @@ export function getHeadquartersStats(level: number): HeadquartersStats {
 export function getGoldWorkshopStats(level: number): GoldWorkshopStats {
     const lv = Math.max(1, Math.floor(level));
     return {
-        goldPerSecond: 1 + 0.2 * (lv - 1),
-        storageCap: 500 + 200 * (lv - 1),
+        goldPerSecond: 0.5 + 0.1 * (lv - 1),
+        storageCap: 400 + 150 * (lv - 1),
     };
 }
 

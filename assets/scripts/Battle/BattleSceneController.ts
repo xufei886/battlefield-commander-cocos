@@ -1,6 +1,7 @@
+import { BattleRound, BattleResult, RESULT_TITLE } from '../Core/BattleRound';
 import { _decorator, Button, Component, director, Enum, instantiate, Label, Node, Prefab, randomRange, Vec3 } from 'cc';
 import { BattleDifficulty, BuildingType, OwnerType, PLAYER_OWNER, UnitType } from '../Core/GameTypes';
-import { DIFFICULTY_AI_BONUS, DIFFICULTY_REWARD, DIFFICULTY_TIME_LIMIT, formatTime, getHeadquartersStats, getUnitProductionStats, UNIT_CONFIG } from '../Core/GameConfig';
+import { DIFFICULTY_AI_BONUS, battleReward, RESOURCE_CAP, DIFFICULTY_TIME_LIMIT, formatTime, getHeadquartersStats, getUnitProductionStats, UNIT_CONFIG } from '../Core/GameConfig';
 import { GameSaveStore } from '../Core/GameSaveStore';
 import { BattleRuntimeData } from '../Core/BattleRuntimeData';
 import { SettingsPanelController } from '../UI/SettingsPanelController';
@@ -82,7 +83,7 @@ export class BattleSceneController extends Component {
 
     private difficulty: BattleDifficulty = BattleDifficulty.Easy;
     private elapsed = 0;
-    private finished = false;
+    private readonly round = new BattleRound();
     private producers: ProducerRuntime[] = [];
     private allUnits: UnitActor[] = [];
     private selectedBase: BaseActor | null = null;
@@ -102,12 +103,14 @@ export class BattleSceneController extends Component {
         director.on(BattleEvents.UnitDead, this.onUnitDead, this);
 
         // 兼容战斗设置面板：如果面板未绑定，不影响士兵生成；如果已绑定，注入“结束本局”回调。
-        this.settingsPanel?.setBattleMode(true, () => this.finishBattle(false, true));
+        this.settingsPanel?.setBattleMode(true, () => this.finishBattle(BattleResult.Forfeit));
 
         this.setAttackPanelVisible(false);
         this.setTargetHint(false);
         this.resultPanel?.hide();
 
+        for (const actor of [...this.bases, ...this.resourcePoints]) actor.round = this.round;
+        this.round.start();
         this.applyPlayerHeadquartersStats();
         this.prepareProducers();
         this.spawnInitialUnits();
@@ -115,6 +118,7 @@ export class BattleSceneController extends Component {
     }
 
     protected onDestroy(): void {
+        this.round.exit();
         this.safeOff(this.settingsButton, this.openSettings);
         this.safeOff(this.confirmAttackButton, this.confirmAttackSelection);
         this.safeOff(this.cancelAttackButton, this.closeAttackPanel);
@@ -125,13 +129,14 @@ export class BattleSceneController extends Component {
     }
 
     protected update(deltaTime: number): void {
-        if (this.finished) return;
+        if (!this.round.running) return;
         this.elapsed += deltaTime;
+        this.checkEndConditions();
+        if (!this.round.running) return;
 
         this.runProduction(deltaTime);
         this.runAi(deltaTime);
         this.refreshHud();
-        this.checkEndConditions();
     }
 
     private safeOn(button: Button | null, handler: () => void): void {
@@ -279,7 +284,7 @@ export class BattleSceneController extends Component {
     }
 
     private onTargetTapped(target: BattleTargetActor): void {
-        if (this.finished) return;
+        if (!this.round.running) return;
 
         if (this.awaitingTarget) {
             this.issueAttackOrder(target);
@@ -302,7 +307,7 @@ export class BattleSceneController extends Component {
     }
 
     private confirmAttackSelection(): void {
-        if (!this.selectedBase) return;
+        if (!this.round.running || this.selectedBase?.owner !== PLAYER_OWNER) return;
 
         this.pendingSquad = [];
         const baseWorld = this.selectedBase.node.worldPosition;
@@ -370,13 +375,13 @@ export class BattleSceneController extends Component {
     }
 
     private refreshHud(): void {
-        if (this.finished) return;
+        if (!this.round.running) return;
 
         const timeLimit = DIFFICULTY_TIME_LIMIT[this.difficulty];
         if (this.battleTitleLabel) this.battleTitleLabel.string = '战斗中';
         if (this.statusLineLabel) {
             const playerAlive = this.allUnits.filter(unit => unit.isAlive() && unit.owner === PLAYER_OWNER).length;
-            const multiplier = this.getPlayerResourceMultiplier();
+            const multiplier = Math.min(RESOURCE_CAP[this.difficulty], this.getPlayerResourceMultiplier());
             this.statusLineLabel.string = `时间 ${formatTime(timeLimit - this.elapsed)}  存活士兵 ${playerAlive}  资源倍率 +${multiplier.toFixed(2)}`;
         }
     }
@@ -387,38 +392,31 @@ export class BattleSceneController extends Component {
         const enemyHasBase = this.bases.some(base => base && base.owner !== OwnerType.Neutral && base.owner !== PLAYER_OWNER && base.isAlive());
 
         if (!playerHasBase) {
-            this.finishBattle(false, false);
+            this.finishBattle(BattleResult.Defeat);
             return;
         }
 
         if (!enemyHasBase) {
-            this.finishBattle(true, false);
+            this.finishBattle(BattleResult.Victory);
             return;
         }
 
         if (this.elapsed >= timeLimit) {
-            this.finishBattle(false, true);
+            this.finishBattle(BattleResult.Timeout);
         }
     }
 
-    private finishBattle(win: boolean, timeout: boolean): void {
-        if (this.finished) return;
-        this.finished = true;
-
-        const rewardConfig = DIFFICULTY_REWARD[this.difficulty];
-        const baseReward = timeout ? (rewardConfig.win + rewardConfig.lose) / 2 : (win ? rewardConfig.win : rewardConfig.lose);
-        const finalReward = Math.floor(baseReward * (1 + this.getPlayerResourceMultiplier()));
-        GameSaveStore.addGold(finalReward);
-
-        if (this.battleTitleLabel) {
-            this.battleTitleLabel.string = timeout ? `超时结算 +${finalReward}金币` : (win ? `胜利 +${finalReward}金币` : `失败 +${finalReward}金币`);
-        }
-
+    private finishBattle(result: BattleResult): void {
+        if (!this.round.settle()) return;
+        const finalReward = battleReward(this.difficulty, result, this.getPlayerResourceMultiplier());
+        if (finalReward > 0) GameSaveStore.addGold(finalReward);
+        this.settingsPanel?.hide();
+        if (this.battleTitleLabel) this.battleTitleLabel.string = RESULT_TITLE[result];
         this.setAttackPanelVisible(false);
         this.setTargetHint(false);
 
         if (this.resultPanel) {
-            this.resultPanel.show(win, finalReward, timeout);
+            this.resultPanel.show(result, finalReward);
         } else {
             console.warn('[BattleSceneController] 没有绑定 Result Panel，无法显示结算面板。');
         }
@@ -471,6 +469,6 @@ export class BattleSceneController extends Component {
     }
 
     private openSettings(): void {
-        this.settingsPanel?.show();
+        if (this.round.running) this.settingsPanel?.show();
     }
 }

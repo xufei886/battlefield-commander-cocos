@@ -24,7 +24,7 @@ export class ResourcePointActor extends BattleTargetActor {
     }
 
     takeDamage(amount: number, attackerOwner: OwnerType): void {
-        if (amount <= 0) return;
+        if (!this.round?.running || amount <= 0) return;
         if (!this.canBeTargetedBy(attackerOwner)) return;
 
         const monsterController = this.getComponent(ResourcePointMonsterController);

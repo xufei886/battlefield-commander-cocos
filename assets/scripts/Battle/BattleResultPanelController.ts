@@ -2,6 +2,8 @@ import { _decorator, Button, Component, Label, Node } from 'cc';
 import { SceneLoader } from '../Core/SceneLoader';
 import { SceneName } from '../Core/GameTypes';
 
+import { BattleResult, RESULT_TITLE } from '../Core/BattleRound';
+
 const { ccclass, property } = _decorator;
 
 @ccclass('BattleResultPanelController')
@@ -16,7 +18,6 @@ export class BattleResultPanelController extends Component {
     backMenuButton: Button | null = null;
 
     private eventBound = false;
-    private returning = false;
 
     protected onLoad(): void {
         this.bindEventsOnce();
@@ -36,10 +37,9 @@ export class BattleResultPanelController extends Component {
     protected onDestroy(): void {
         this.safeOff(this.backMenuButton, this.onBackMenuClicked);
         this.eventBound = false;
-        this.returning = false;
     }
 
-    show(isWin: boolean, rewardGold: number, isTimeout: boolean): void {
+    show(result: BattleResult, rewardGold: number): void {
         if (!this.node || !this.node.isValid) {
             return;
         }
@@ -49,7 +49,7 @@ export class BattleResultPanelController extends Component {
         this.bindEventsOnce();
 
         if (this.resultLabel) {
-            this.resultLabel.string = isTimeout ? '时间结束' : (isWin ? '胜利' : '失败');
+            this.resultLabel.string = RESULT_TITLE[result];
         }
 
         if (this.rewardLabel) {
@@ -73,11 +73,6 @@ export class BattleResultPanelController extends Component {
     }
 
     private onBackMenuClicked(): void {
-        if (this.returning) {
-            return;
-        }
-
-        this.returning = true;
         SceneLoader.load(SceneName.MainMenu);
     }
 

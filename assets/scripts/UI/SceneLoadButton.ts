@@ -1,3 +1,4 @@
+import { SceneLoader } from '../Core/SceneLoader';
 import { _decorator, Button, Component, director } from 'cc';
 
 const { ccclass, property } = _decorator;
@@ -30,6 +31,6 @@ export class SceneLoadButton extends Component {
             console.warn('[SceneLoadButton] sceneName 为空：', this.node.name);
             return;
         }
-        director.loadScene(this.sceneName);
+        SceneLoader.load(this.sceneName);
     }
 }

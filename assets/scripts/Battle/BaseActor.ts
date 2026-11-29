@@ -32,7 +32,7 @@ export class BaseActor extends BattleTargetActor {
     private damagedTimer = 0;
 
     protected update(deltaTime: number): void {
-        if (this.currentHp <= 0 || this.currentHp >= this.maxHp) return;
+        if (!this.round?.running || this.currentHp <= 0 || this.currentHp >= this.maxHp) return;
 
         this.damagedTimer += deltaTime;
         if (this.damagedTimer < this.regenDelay) return;

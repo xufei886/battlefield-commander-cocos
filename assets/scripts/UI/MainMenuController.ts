@@ -1,3 +1,4 @@
+import { SceneLoader } from '../Core/SceneLoader';
 import { _decorator, Button, Component, director } from 'cc';
 import { SettingsPanelController } from './SettingsPanelController';
 
@@ -70,7 +71,7 @@ export class MainMenuController extends Component {
             console.warn('[MainMenuController] 场景名为空，无法跳转。');
             return;
         }
-        director.loadScene(sceneName);
+        SceneLoader.load(sceneName);
     }
 
     private onUpgradeClicked(): void {

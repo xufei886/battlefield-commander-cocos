@@ -109,13 +109,11 @@ export class GameSaveStore {
         const deltaSeconds = Math.max(0, (now - (save.lastProductionAtMs || now)) / 1000);
         const level = save.buildingLevels[String(BuildingType.GoldWorkshop)] || 1;
         const stats = getGoldWorkshopStats(level);
-        save.productionStorage = Math.min(stats.storageCap, (save.productionStorage || 0) + deltaSeconds * stats.goldPerSecond);
-        save.lastProductionAtMs = now;
+        save.productionStorage = Math.max(save.productionStorage || 0, Math.min(stats.storageCap, (save.productionStorage || 0) + deltaSeconds * stats.goldPerSecond));
+        save.lastProductionAtMs = Math.max(save.lastProductionAtMs || now, now);
     }
 
     static getProductionStorage(): number {
-        this.syncProductionStorage();
-        this.save();
         return this.load().productionStorage;
     }
 

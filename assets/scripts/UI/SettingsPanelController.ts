@@ -1,3 +1,4 @@
+import { SceneLoader } from '../Core/SceneLoader';
 import { _decorator, Button, Component, director, game, Node, sys } from 'cc';
 
 const { ccclass, property } = _decorator;
@@ -81,7 +82,8 @@ export class SettingsPanelController extends Component {
     }
 
     private backToMainMenu(): void {
-        director.loadScene(this.mainMenuSceneName || 'MainMenuScene');
+        this.endBattleCallback?.();
+        SceneLoader.load(this.mainMenuSceneName || 'MainMenuScene');
     }
 
     private endBattle(): void {
@@ -95,6 +97,10 @@ export class SettingsPanelController extends Component {
     }
 
     private exitGameSafely(): void {
+        if (this.endBattleCallback) {
+            this.endBattle();
+            return;
+        }
         if (sys.platform === sys.Platform.WECHAT_GAME) {
             const wxObj = (globalThis as any).wx;
             if (wxObj?.exitMiniProgram) {

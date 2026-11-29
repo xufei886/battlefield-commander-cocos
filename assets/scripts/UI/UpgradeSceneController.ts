@@ -77,8 +77,8 @@ export class UpgradeSceneController extends Component {
         this.refreshAll();
     }
 
-    protected update(): void {
-        this.refreshProductionStorageOnly();
+    protected start(): void {
+        this.schedule(this.refreshProductionStorageOnly, 0.5);
     }
 
     protected onDestroy(): void {

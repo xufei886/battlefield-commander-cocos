@@ -3,10 +3,14 @@ import { OwnerType } from '../Core/GameTypes';
 import { BattleEvents } from './BattleEvents';
 import { OwnerVisualBinding } from './OwnerVisualBinding';
 
+import { BattleRound } from '../Core/BattleRound';
+
 const { ccclass, property } = _decorator;
 
 @ccclass('BattleTargetActor')
 export class BattleTargetActor extends Component {
+    round: BattleRound | null = null;
+
     @property
     actorId = '';
 
@@ -68,7 +72,7 @@ export class BattleTargetActor extends Component {
     }
 
     takeDamage(amount: number, attackerOwner: OwnerType): void {
-        if (amount <= 0) return;
+        if (!this.round?.running || amount <= 0) return;
         if (!this.canBeTargetedBy(attackerOwner)) return;
 
         this.currentHp = Math.max(0, this.currentHp - amount);
@@ -80,6 +84,7 @@ export class BattleTargetActor extends Component {
     }
 
     occupy(newOwner: OwnerType): void {
+        if (!this.round?.running) return;
         this.owner = newOwner;
         this.currentHp = Math.max(1, this.captureHpAfterOccupied);
         this.refreshView();
